@@ -182,18 +182,6 @@ export const asOptionalTheme = asObject<Partial<Theme>>({
   escapeButtonFontSizeRem: asOptional(asNumber),
   escapeButtonFont: asOptional(asString),
 
-  pinUsernameButtonOutline: asOptional(asString),
-  pinUsernameButtonOutlineWidth: asOptional(asNumber),
-  pinUsernameButton: asOptional(asGradientColors),
-  pinUsernameButtonColorStart: asOptional(asGradientCoords),
-  pinUsernameButtonColorEnd: asOptional(asGradientCoords),
-  pinUsernameButtonText: asOptional(asString),
-  pinUsernameButtonTextShadow: asOptional(asTextShadowParams),
-  pinUsernameButtonShadow: asOptional(asThemeShadowParams),
-  pinUsernameButtonBorderRadiusRem: asOptional(asNumber),
-  pinUsernameButtonFontSizeRem: asOptional(asNumber),
-  pinUsernameButtonFont: asOptional(asString),
-
   // Outline Text Input
   outlineTextInputColor: asOptional(asString),
   outlineTextInputTextColor: asOptional(asString),
@@ -349,18 +337,6 @@ export interface Theme {
   dangerButtonShadow: ThemeShadowParams
   dangerButtonFontSizeRem: number
   dangerButtonFont: string
-
-  pinUsernameButtonOutline: string
-  pinUsernameButtonOutlineWidth: number
-  pinUsernameButton: GradientColors
-  pinUsernameButtonColorStart: GradientCoords
-  pinUsernameButtonColorEnd: GradientCoords
-  pinUsernameButtonText: string
-  pinUsernameButtonTextShadow: TextShadowParams
-  pinUsernameButtonShadow: ThemeShadowParams
-  pinUsernameButtonBorderRadiusRem: number
-  pinUsernameButtonFontSizeRem: number
-  pinUsernameButtonFont: string
 
   switchTrackDisabledOn: string
 

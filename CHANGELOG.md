@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- changed: Merge the password and PIN login scenes into one scene with a login-method toggle and a sign-in help sheet.
+
 ## 4.2.1 (2026-12-26)
 
 - added: Mason workflow that packs a commit of this package, so the app can be tested with it before a release. The published library behaves the same.

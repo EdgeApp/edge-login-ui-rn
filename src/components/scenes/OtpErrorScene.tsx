@@ -124,8 +124,8 @@ export function OtpErrorScene(props: Props): React.ReactElement {
     dispatch({
       type: 'NAVIGATE',
       data: {
-        name: 'passwordLogin',
-        params: { username: otpAttempt.username }
+        name: 'login',
+        params: { username: otpAttempt.username, passwordOnly: true }
       }
     })
   })

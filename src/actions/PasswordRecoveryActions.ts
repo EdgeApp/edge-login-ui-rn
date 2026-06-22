@@ -65,7 +65,7 @@ ${lstrings.otp_email_body2}
 
 ${lstrings.recovery_token}: ${recoveryKey}
 
-${sprintf(lstrings.otp_email_body3_branded, branding.appName)}`
+${sprintf(lstrings.otp_email_recovery_steps_1s, branding.appName)}`
 
   return await new Promise((resolve, reject) => {
     openComposer({
@@ -94,7 +94,7 @@ export async function shareRecovery(
     `\n Android: https://deep.edge.app/recovery#${recoveryKey}\n` +
     lstrings.otp_email_body2 +
     `\n ${lstrings.recovery_token}: ${recoveryKey}\n` +
-    sprintf(lstrings.otp_email_body3_branded, branding.appName)
+    sprintf(lstrings.otp_email_recovery_steps_1s, branding.appName)
 
   const title = sprintf(lstrings.otp_email_subject_branded, branding.appName)
 
