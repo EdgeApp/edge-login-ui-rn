@@ -138,6 +138,7 @@ export type TrackingEventName =
 
 export interface TrackingValues {
   error?: unknown | string
+  isLightAccount?: boolean // Login events: true when the account has no username
 }
 
 //
