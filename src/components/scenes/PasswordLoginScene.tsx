@@ -207,7 +207,8 @@ export const PasswordLoginScene = (props: Props) => {
           onPerfEvent
         )
         onPerfEvent({ name: 'passwordLoginEnd' })
-        onLogEvent('Pasword_Login')
+        // Only full accounts have a password:
+        onLogEvent('Pasword_Login', { isLightAccount: false })
         await dispatch(completeLogin(account))
       }
     })

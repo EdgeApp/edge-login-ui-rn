@@ -234,7 +234,9 @@ export function PinLoginScene(props: Props) {
         ...accountOptions,
         useLoginId: true
       })
-      onLogEvent('Biometric_Login')
+      onLogEvent('Biometric_Login', {
+        isLightAccount: account.username == null
+      })
       await dispatch(completeLogin(account))
     } finally {
       setBiometricBusy(false)
@@ -254,7 +256,9 @@ export function PinLoginScene(props: Props) {
     if (newPin.length === 4 && pin.length === 3 && userInfo != null) {
       handlePinLogin(userInfo, newPin)
         .then(() => {
-          onLogEvent('Pin_Login')
+          onLogEvent('Pin_Login', {
+            isLightAccount: userInfo.username == null
+          })
         })
         .catch(showError)
     }
@@ -380,6 +384,7 @@ export function PinLoginScene(props: Props) {
     if (biometryType === 'FaceID') {
       return (
         <EdgeTouchableOpacity
+          testID="biometricLoginButton"
           onPress={handleBiometricId}
           disabled={isBiometricDisabled}
         >
@@ -395,6 +400,7 @@ export function PinLoginScene(props: Props) {
     if (biometryType === 'TouchID') {
       return (
         <EdgeTouchableOpacity
+          testID="biometricLoginButton"
           onPress={handleBiometricId}
           disabled={isBiometricDisabled}
         >
