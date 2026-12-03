@@ -380,6 +380,7 @@ export function PinLoginScene(props: Props) {
     if (biometryType === 'FaceID') {
       return (
         <EdgeTouchableOpacity
+          testID="biometricLoginButton"
           onPress={handleBiometricId}
           disabled={isBiometricDisabled}
         >
@@ -395,6 +396,7 @@ export function PinLoginScene(props: Props) {
     if (biometryType === 'TouchID') {
       return (
         <EdgeTouchableOpacity
+          testID="biometricLoginButton"
           onPress={handleBiometricId}
           disabled={isBiometricDisabled}
         >
