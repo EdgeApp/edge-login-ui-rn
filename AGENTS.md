@@ -14,7 +14,8 @@
 - `npm run flow` - Flow type checking
 - `tsc` - TypeScript type checking
 - `npm test` - `tsc` and `flow` type checking, then the Masonfile's tests (`Masonfile.test.ts`, on `node:test`)
-- `npm run precommit` - Full pre-commit check (lint-staged, then `npm test`)
+- `npm run types.masonfile` - Type-check `Masonfile.ts` against `@edge.app/mason-types` (`tsconfig.masonfile.json`; `tsc` skips the Masonfile)
+- `npm run precommit` - Full pre-commit check (lint-staged, `npm test`, then `npm run types.masonfile`)
 - `npm run prepare` - Build the published `lib/` output (rimraf, tsc, copy Flow entry + assets)
 - This repo has no Jest suite; verification is `npm test` (`tsc` + `flow` + the Masonfile's tests) + ESLint
 

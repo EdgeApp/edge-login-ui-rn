@@ -31,7 +31,7 @@
     "fix": "npm run lint -- --fix",
     "flow": "flow",
     "lint": "eslint .",
-    "precommit": "lint-staged && npm test",
+    "precommit": "lint-staged && npm test && npm run types.masonfile",
     "prepare": "husky install && rimraf lib && tsc && cp src/index.flow.js lib/index.js.flow && cp -r src/assets lib",
     "test": "tsc --noEmit && flow && node -r sucrase/register --test Masonfile.test.ts",
     "types.masonfile": "tsc -p tsconfig.masonfile.json"
