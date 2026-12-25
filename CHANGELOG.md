@@ -5,6 +5,7 @@
 - changed: Require a PIN, password, or QR login to restore biometric login after a biometric enrollment change.
 - changed: Existing iOS users log in once with a PIN, password, or QR before Face ID or Touch ID returns.
 - fixed: Hide the biometric login action on Android once a newly added fingerprint has invalidated it.
+- fixed: Turning on biometric login waits until the login is saved, and reports an error if that fails.
 - fixed: An account that can no longer log in with a PIN or biometrics opens its own password login instead of another saved account.
 
 ## 4.2.0 (2026-11-17)

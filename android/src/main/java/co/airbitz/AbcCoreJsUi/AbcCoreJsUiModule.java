@@ -26,7 +26,6 @@ import com.facebook.react.bridge.ReactMethod;
 import com.facebook.react.bridge.ReadableArray;
 import com.squareup.whorlwind.SharedPreferencesStorage;
 import com.squareup.whorlwind.Whorlwind;
-import io.reactivex.Completable;
 import io.reactivex.Observable;
 import io.reactivex.android.schedulers.AndroidSchedulers;
 import io.reactivex.disposables.Disposable;
@@ -183,13 +182,8 @@ public class AbcCoreJsUiModule extends ReactContextBaseJavaModule {
     if (mWhorlwind.canStoreSecurely()) {
       Observable.just(value)
           .observeOn(Schedulers.io())
-          .flatMapCompletable(
-              val -> {
-                Completable completable = mWhorlwind.write(key, ByteString.encodeUtf8(val));
-                promise.resolve(true);
-                return completable;
-              })
-          .subscribe();
+          .flatMapCompletable(val -> mWhorlwind.write(key, ByteString.encodeUtf8(val)))
+          .subscribe(() -> promise.resolve(true), error -> promise.reject(error));
     } else {
       promise.reject("EIO", "Cannot write '" + key + "'");
     }

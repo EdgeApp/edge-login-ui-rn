@@ -50,8 +50,11 @@ RCT_REMAP_METHOD(setKeychainString, setKeychainString:(NSString *) value
                  resolver:(RCTPromiseResolveBlock)resolve
                  rejecter:(RCTPromiseRejectBlock)reject)
 {
-    if ([AbcKeychain setKeychainString:value key:key authenticated:YES]) {
-        [AbcKeychain saveBiometryStateForKey:key];
+    // Save the state first, so that a failure leaves no new secret behind:
+    if (![AbcKeychain saveBiometryStateForKey:key] ||
+        ![AbcKeychain setKeychainString:value key:key authenticated:YES]) {
+        reject(@"keychain_error", @"Cannot save the biometric login", nil);
+        return;
     }
     resolve(nil);
 }

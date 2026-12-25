@@ -16,12 +16,15 @@ interface NativeMethods {
   >
 
   /**
-   * Stores a secret on either iOS and Android.
+   * Stores a secret on either iOS or Android. On iOS, this also stores the
+   * current biometric enrollment state beside it.
+   * Rejects if anything could not be stored.
    */
   setKeychainString: (secret: string, name: string) => Promise<void>
 
   /**
    * Forgets a secret on either iOS or Android.
+   * Android rejects if this fails, but iOS always resolves.
    */
   clearKeychain: (name: string) => Promise<void>
 
@@ -125,12 +128,15 @@ export async function disableTouchId(account: EdgeAccount): Promise<void> {
   const file = await readKeychainFile()
   const status = getKeychainStatus(file, account)
 
-  if (supported && typeof status === 'string') {
-    await nativeMethods.clearKeychain(status)
-  }
-
-  // Update the file:
+  // Update the file first, so that biometric login is off
+  // even if the secret cannot be cleared:
   await saveKeychainStatus(file, account, false)
+
+  if (supported && typeof status === 'string') {
+    await nativeMethods.clearKeychain(status).catch((error: unknown) => {
+      console.log(error) // Nothing uses the secret now
+    })
+  }
 }
 
 export async function getSupportedBiometryType(): Promise<BiometryType> {
