@@ -28,7 +28,7 @@
                         loginKey:(NSString *)key
                       useTouchID:(BOOL) bUseTouchID;
 + (NSString *) getSupportedBiometryType;
-+ (void) saveBiometryStateForKey:(NSString *)key;
++ (BOOL) saveBiometryStateForKey:(NSString *)key;
 + (void) clearBiometryStateForKey:(NSString *)key;
 + (BOOL) hasValidKeychainString:(NSString *)key error:(NSError **)error;
 @end

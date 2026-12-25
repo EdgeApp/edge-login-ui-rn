@@ -80,7 +80,7 @@
     if (status == errSecItemNotFound) return nil;
     if (status == noErr) return CFBridgingRelease(result);
     if (error) *error = [NSError errorWithDomain:@"Airbitz" code:status
-                                         userInfo:@{NSLocalizedDescriptionKey:@"SecItemCopyMatching error"}];
+                                         userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:@"SecItemCopyMatching error %d", (int)status]}];
     return nil;
 }
 
@@ -249,11 +249,14 @@
   return [AbcKeychain createKeyWithUsername:key key:kBiometryStateKey];
 }
 
-+ (void) saveBiometryStateForKey:(NSString *)key;
+// Returns NO if there is no current state to save, or if saving it fails.
++ (BOOL) saveBiometryStateForKey:(NSString *)key;
 {
-  [AbcKeychain setKeychainData:[AbcKeychain currentBiometryState]
-                           key:[AbcKeychain biometryStateKey:key]
-                 authenticated:YES];
+  NSData *state = [AbcKeychain currentBiometryState];
+  BOOL saved = [AbcKeychain setKeychainData:state
+                                        key:[AbcKeychain biometryStateKey:key]
+                              authenticated:YES];
+  return state != nil && saved;
 }
 
 + (void) clearBiometryStateForKey:(NSString *)key;
@@ -271,7 +274,7 @@
   if (status == noErr) return YES;
   if (status != errSecItemNotFound && error) {
     *error = [NSError errorWithDomain:@"Airbitz" code:status
-                             userInfo:@{NSLocalizedDescriptionKey:@"SecItemCopyMatching error"}];
+                             userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:@"SecItemCopyMatching error %d", (int)status]}];
   }
   return NO;
 }

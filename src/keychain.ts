@@ -16,12 +16,15 @@ interface NativeMethods {
   >
 
   /**
-   * Stores a secret on either iOS and Android.
+   * Stores a secret on either iOS or Android. On iOS, this also stores the
+   * current biometric enrollment state beside it.
+   * Rejects if anything could not be stored.
    */
   setKeychainString: (secret: string, name: string) => Promise<void>
 
   /**
    * Forgets a secret on either iOS or Android.
+   * Android rejects if this fails, but iOS always resolves.
    */
   clearKeychain: (name: string) => Promise<void>
 
@@ -66,32 +69,34 @@ const nativeMethods: NativeMethods = NativeModules.AbcCoreJsUi
  * @param account The account that has just logged in.
  */
 export async function refreshTouchId(account: EdgeAccount): Promise<void> {
-  const supported = await supportsTouchId()
-  const file = await readKeychainFile()
-  const status = getKeychainStatus(file, account)
+  await runInOrder(async () => {
+    const supported = await supportsTouchId()
+    const file = await readKeychainFile()
+    const status = getKeychainStatus(file, account)
 
-  if (supported && status !== false && !account.isDuressAccount) {
-    // Any login except a biometric one renews a login that is not valid:
-    if (
-      account.keyLogin &&
-      typeof status === 'string' &&
-      !(await isBiometricKeyValid(status))
-    ) {
-      return
+    if (supported && status !== false && !account.isDuressAccount) {
+      // Any login except a biometric one renews a login that is not valid:
+      if (
+        account.keyLogin &&
+        typeof status === 'string' &&
+        !(await isBiometricKeyValid(status))
+      ) {
+        return
+      }
+
+      await saveLoginKey(file, account)
     }
-
-    const loginKey = await account.getLoginKey()
-    const location =
-      typeof status === 'string' ? status : account.rootLoginId + '_loginId'
-    await nativeMethods.setKeychainString(loginKey, location)
-
-    // Update the file:
-    await saveKeychainStatus(file, account, location)
-  }
+  })
 }
 
+/**
+ * True if biometric login is turned on for a logged-in account.
+ * This waits for the changes already requested, since the file still
+ * holds the earlier choice until they finish.
+ */
 export async function isTouchEnabled(account: EdgeAccount): Promise<boolean> {
   const supported = await supportsTouchId()
+  await lastChange.catch(() => {}) // Its own caller handles the error
   const file = await readKeychainFile()
   const status = getKeychainStatus(file, account)
 
@@ -103,34 +108,62 @@ export async function isTouchEnabled(account: EdgeAccount): Promise<boolean> {
  * and saves the login for the biometric enrollment the device has now.
  */
 export async function enableTouchId(account: EdgeAccount): Promise<void> {
-  const supported = await supportsTouchId()
-  const file = await readKeychainFile()
+  await runInOrder(async () => {
+    const supported = await supportsTouchId()
+    const file = await readKeychainFile()
+
+    if (!supported || account.isDuressAccount) {
+      throw new Error('TouchIdNotSupportedError')
+    }
+
+    await saveLoginKey(file, account)
+  })
+}
+
+export async function disableTouchId(account: EdgeAccount): Promise<void> {
+  await runInOrder(async () => {
+    const supported = await supportsTouchId()
+    const file = await readKeychainFile()
+    const status = getKeychainStatus(file, account)
+
+    // Update the file first, so that biometric login is off
+    // even if the secret cannot be cleared:
+    await saveKeychainStatus(file, account, false)
+
+    if (supported && typeof status === 'string') {
+      await nativeMethods.clearKeychain(status).catch((error: unknown) => {
+        console.log(error) // Nothing uses the secret now
+      })
+    }
+  })
+}
+
+/**
+ * Saves the login for the biometric enrollment the device has now,
+ * and records it in the keychain file.
+ */
+async function saveLoginKey(
+  file: KeychainInfo[],
+  account: EdgeAccount
+): Promise<void> {
   const status = getKeychainStatus(file, account)
-
-  if (!supported || account.isDuressAccount) {
-    throw new Error('TouchIdNotSupportedError')
-  }
-
   const loginKey = await account.getLoginKey()
   const location =
     typeof status === 'string' ? status : account.rootLoginId + '_loginId'
   await nativeMethods.setKeychainString(loginKey, location)
-
-  // Update the file:
   await saveKeychainStatus(file, account, location)
 }
 
-export async function disableTouchId(account: EdgeAccount): Promise<void> {
-  const supported = await supportsTouchId()
-  const file = await readKeychainFile()
-  const status = getKeychainStatus(file, account)
+let lastChange: Promise<void> = Promise.resolve()
 
-  if (supported && typeof status === 'string') {
-    await nativeMethods.clearKeychain(status)
-  }
-
-  // Update the file:
-  await saveKeychainStatus(file, account, false)
+/**
+ * Runs changes to the saved logins one at a time, in the order they were
+ * requested. Each one reads the keychain file, waits for a native write that
+ * can be slow, and then writes the file back, so they must not overlap.
+ */
+async function runInOrder(change: () => Promise<void>): Promise<void> {
+  lastChange = lastChange.then(change, change)
+  await lastChange
 }
 
 export async function getSupportedBiometryType(): Promise<BiometryType> {
@@ -161,6 +194,7 @@ export async function getSupportedBiometryType(): Promise<BiometryType> {
 /**
  * Looks up the stored biometric secret for a user.
  * Returns undefined if there is no valid secret, or the user denies the request.
+ * Like `isTouchEnabled`, this waits for the changes already requested.
  */
 export async function getLoginKey(
   userInfo: EdgeUserInfo,
@@ -168,6 +202,7 @@ export async function getLoginKey(
   fallbackString: string
 ): Promise<string | undefined> {
   const supported = await supportsTouchId()
+  await lastChange.catch(() => {}) // Its own caller handles the error
   const file = await readKeychainFile()
   const status = getKeychainStatus(file, userInfo)
 

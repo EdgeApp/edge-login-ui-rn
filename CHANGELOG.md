@@ -6,6 +6,7 @@
 - changed: Existing iOS users log in once with a PIN, password, or QR before Face ID or Touch ID returns.
 - changed: Require react-native-reanimated 3.6.0 or later.
 - fixed: Hide the biometric login action on Android once a newly added fingerprint has invalidated it.
+- fixed: Turning on biometric login waits until the login is saved, and reports an error if that fails.
 - fixed: An account that can no longer log in with a PIN or biometrics opens its own password login instead of another saved account.
 - fixed: Choosing another account on the PIN scene clears the digits already typed.
 
