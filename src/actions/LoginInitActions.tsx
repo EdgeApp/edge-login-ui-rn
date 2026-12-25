@@ -3,7 +3,11 @@ import * as React from 'react'
 
 import { SecurityAlertsModal } from '../components/modals/SecurityAlertsModal'
 import { Airship } from '../components/services/AirshipInstance'
-import { arrangeUsers, upgradeUser } from '../hooks/useLocalUsers'
+import {
+  arrangeUsers,
+  hasQuickLogin,
+  upgradeUser
+} from '../hooks/useLocalUsers'
 import { scene as sceneReducer } from '../reducers/SceneReducer'
 import {
   Action,
@@ -98,7 +102,7 @@ function routeInitialization(state: RootState, imports: Imports): Action {
         type: 'NAVIGATE',
         data: { name: 'landing', params: {} }
       }
-    } else if (startupUser.pinLoginEnabled || startupUser.touchLoginEnabled) {
+    } else if (hasQuickLogin(startupUser)) {
       return {
         type: 'NAVIGATE',
         data: {
@@ -174,11 +178,7 @@ const checkSecurityMessages = () => async (
     ))
     if (username != null) {
       const info = context.localUsers.find(info => info.username === username)
-      if (
-        info != null &&
-        (info.pinLoginEnabled ||
-          upgradeUser(info, getState().touch).touchLoginEnabled)
-      ) {
+      if (info != null && hasQuickLogin(upgradeUser(info, getState().touch))) {
         dispatch({
           type: 'NAVIGATE',
           data: {

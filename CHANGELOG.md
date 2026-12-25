@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- changed: Require react-native-reanimated 3.6.0 or later.
+- fixed: An account that can no longer log in with a PIN or biometrics opens its own password login instead of another saved account.
+- fixed: Choosing another account on the PIN scene clears the digits already typed.
+
 ## 4.2.1 (2026-12-26)
 
 - added: Mason workflow that packs a commit of this package, so the app can be tested with it before a release. The published library behaves the same.

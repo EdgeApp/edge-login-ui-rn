@@ -3,12 +3,21 @@ import * as React from 'react'
 
 import { TouchState } from '../reducers/TouchReducer'
 import { useSelector } from '../types/ReduxTypes'
+import { RouteProp } from '../types/routerTypes'
 import { getKeychainStatus } from '../util/keychainFile'
 import { useImports } from './useImports'
 import { useWatch } from './useWatch'
 
 export interface LoginUserInfo extends EdgeUserInfo {
   touchLoginEnabled: boolean
+}
+
+interface PinLoginChoice {
+  /** The account to show, if there is one. */
+  userInfo?: LoginUserInfo
+
+  /** Where to go, if the scene cannot stay on the account in its route. */
+  nextRoute?: RouteProp<'passwordLogin'> | RouteProp<'pinLogin'>
 }
 
 export function useLocalUsers(): LoginUserInfo[] {
@@ -64,4 +73,34 @@ export function upgradeUser(
       typeof status === 'string' &&
       !touch.invalidKeys.includes(status)
   }
+}
+
+/**
+ * True if the PIN scene can log this account in.
+ */
+export function hasQuickLogin(userInfo: LoginUserInfo): boolean {
+  return userInfo.pinLoginEnabled || userInfo.touchLoginEnabled
+}
+
+/**
+ * Picks the account for the PIN scene, given the one in the scene's route.
+ * An account that lost its last quick login goes to its own password login.
+ * A forgotten account hands the scene to the next account with a quick login.
+ */
+export function choosePinLogin(
+  localUsers: LoginUserInfo[],
+  loginId: string
+): PinLoginChoice {
+  const userInfo =
+    localUsers.find(user => user.loginId === loginId) ??
+    localUsers.find(hasQuickLogin)
+
+  if (userInfo == null || !hasQuickLogin(userInfo)) {
+    const params = { username: userInfo?.username ?? '' }
+    return { userInfo, nextRoute: { name: 'passwordLogin', params } }
+  }
+  if (userInfo.loginId === loginId) return { userInfo }
+
+  const params = { loginId: userInfo.loginId }
+  return { userInfo, nextRoute: { name: 'pinLogin', params } }
 }

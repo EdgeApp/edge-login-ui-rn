@@ -27,7 +27,11 @@ import { completeLogin } from '../../actions/LoginCompleteActions'
 import { lstrings } from '../../common/locales/strings'
 import { useHandler } from '../../hooks/useHandler'
 import { useImports } from '../../hooks/useImports'
-import { LoginUserInfo, useLocalUsers } from '../../hooks/useLocalUsers'
+import {
+  hasQuickLogin,
+  LoginUserInfo,
+  useLocalUsers
+} from '../../hooks/useLocalUsers'
 import { formatNumber } from '../../locales/intl'
 import { Branding } from '../../types/Branding'
 import { useDispatch } from '../../types/ReduxTypes'
@@ -314,10 +318,7 @@ export const PasswordLoginScene = (props: Props) => {
       const details: LoginUserInfo | undefined = localUsers.find(
         info => info.username === username
       )
-      if (
-        details != null &&
-        (details.pinLoginEnabled || details.touchLoginEnabled)
-      ) {
+      if (details != null && hasQuickLogin(details)) {
         dispatch({
           type: 'NAVIGATE',
           data: { name: 'pinLogin', params: { loginId } }
