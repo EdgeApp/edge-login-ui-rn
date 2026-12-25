@@ -168,6 +168,7 @@ public class AbcCoreJsUiModule extends ReactContextBaseJavaModule {
         promise.resolve(false);
         return;
       }
+      // This must match the alias and cipher in the Whorlwind version we use.
       Cipher.getInstance("RSA/ECB/PKCS1Padding").init(Cipher.DECRYPT_MODE, decryptKey);
       promise.resolve(true);
     } catch (KeyPermanentlyInvalidatedException e) {

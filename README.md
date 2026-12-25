@@ -120,9 +120,9 @@ async function getAppPrivateKey (account) {
 }
 ```
 
-The edge-login-ui-rn library does a bunch of account initialization before it calls `onLogin`. If you don't want this work to delay showing your application, consider passing the `fastLogin` flag to skip these steps. If you do pass the `fastLogin` flag, you will need to finish the initialization work yourself, once you app is displayed:
+The edge-login-ui-rn library does a bunch of account initialization before it calls `onLogin`. If you don't want this work to delay showing your application, consider passing the `fastLogin` flag to skip these steps. If you do pass the `fastLogin` flag, you will need to finish the initialization work yourself. The first step should not wait, and the others can follow once your app is displayed:
 
-- Call `refreshTouchId(account)` to ensure that biometric logins will work correctly.
+- Call `refreshTouchId(account)` as soon as `onLogin` delivers the account, to ensure that biometric logins will work correctly. After a biometric enrollment change, biometric login does not come back until this call finishes.
 - Call `showNotificationPermissionReminder` to request notification permissions. We need these for our IP validation and 2FA features to be secure.
 - Optionally call `showOtpReminder` to remind the user to turn on 2-factor authentication.
 - Call `hasSecurityAlerts` to see if there are pending login requests from other devices. If so, you will want to display the `SecurityAlertsScreen` to handle those.
