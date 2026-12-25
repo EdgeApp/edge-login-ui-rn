@@ -7,14 +7,16 @@ import {
 } from 'edge-core-js'
 import { LinearGradient } from 'expo-linear-gradient'
 import * as React from 'react'
-import { FlatList, Keyboard, Platform, View } from 'react-native'
+import { Keyboard, Platform, View } from 'react-native'
 import { cacheStyles } from 'react-native-patina'
+import Animated, { LayoutAnimationConfig } from 'react-native-reanimated'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { SvgXml } from 'react-native-svg'
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons'
 import { sprintf } from 'sprintf-js'
 
 import { completeLogin } from '../../actions/LoginCompleteActions'
+import { loadTouchState } from '../../actions/TouchActions'
 import { FaceIdXml } from '../../assets/xml/FaceId'
 import { lstrings } from '../../common/locales/strings'
 import { useImports } from '../../hooks/useImports'
@@ -27,12 +29,18 @@ import { FourDigitDisplay } from '../abSpecific/FourDigitDisplay'
 import { LogoImageHeader } from '../abSpecific/LogoImageHeader'
 import { PinKeypad } from '../abSpecific/PinKeypad'
 import { UserListItem } from '../abSpecific/UserListItem'
-import { EdgeAnim } from '../common/EdgeAnim'
+import {
+  EdgeAnim,
+  fadeInDown20,
+  fadeInDown40,
+  fadeOut,
+  LAYOUT_ANIMATION
+} from '../common/EdgeAnim'
 import { EdgeTouchableOpacity } from '../common/EdgeTouchableOpacity'
 import { EdgeTouchableWithoutFeedback } from '../common/EdgeTouchableWithoutFeedback'
 import { UnscaledText } from '../common/UnscaledText'
 import { ButtonsModal } from '../modals/ButtonsModal'
-import { Airship, showError } from '../services/AirshipInstance'
+import { Airship, showError, showToast } from '../services/AirshipInstance'
 import { Theme, useTheme } from '../services/ThemeContext'
 import { ThemedScene } from '../themed/ThemedScene'
 
@@ -48,6 +56,8 @@ interface ErrorInfo {
   message: string
   wait: number
 }
+
+const fadeOutDown = { type: 'fadeOutDown' } as const
 
 const getDisplayUsername = (userInfo?: LoginUserInfo | EdgeUserInfo) => {
   return (
@@ -95,11 +105,11 @@ export function PinLoginScene(props: Props) {
     [localUsers]
   )
 
-  // Active user:
+  // Active user. An account that lost its last quick login stays active,
+  // so the effect below can send it to its own password login:
   const userInfo = React.useMemo<LoginUserInfo | undefined>(
-    () =>
-      dropdownItems.find(user => user.loginId === loginId) ?? dropdownItems[0],
-    [dropdownItems, loginId]
+    () => localUsers.find(user => user.loginId === loginId) ?? dropdownItems[0],
+    [dropdownItems, localUsers, loginId]
   )
 
   // ---------------------------------------------------------------------
@@ -117,6 +127,14 @@ export function PinLoginScene(props: Props) {
           name: 'passwordLogin',
           params: { username: userInfo?.username ?? '' }
         }
+      })
+      if (userInfo != null)
+        showToast(lstrings.biometric_unavailable_enter_password)
+    } else if (userInfo.loginId !== loginId) {
+      // The route's account was forgotten, so its replacement takes the route:
+      dispatch({
+        type: 'NAVIGATE',
+        data: { name: 'pinLogin', params: { loginId: userInfo.loginId } }
       })
     }
   }, [dispatch, loginId, userInfo])
@@ -228,7 +246,11 @@ export function PinLoginScene(props: Props) {
         `Touch to login user: "${getDisplayUsername(userInfo)}"`,
         lstrings.login_with_password
       )
-      if (loginKey == null) return
+      if (loginKey == null) {
+        // The refusal may mean the enrollment changed, so drop a stale icon:
+        await dispatch(loadTouchState())
+        return
+      }
 
       const account = await context.loginWithKey(loginId, loginKey, {
         ...accountOptions,
@@ -285,9 +307,11 @@ export function PinLoginScene(props: Props) {
     if (showUserList) {
       return (
         <View style={styles.innerView}>
-          <FlatList
+          <Animated.FlatList
             style={styles.listView}
             data={dropdownItems}
+            itemLayoutAnimation={LAYOUT_ANIMATION}
+            skipEnteringExitingAnimations
             renderItem={renderItems}
             keyExtractor={item => item.loginId}
           />
@@ -313,6 +337,8 @@ export function PinLoginScene(props: Props) {
       usernameLabel = getDisplayUsername(userInfo)
     }
     // Light account + no other saved users: hide username label
+
+    const showBiometric = userInfo?.touchLoginEnabled === true
 
     return (
       <View style={styles.innerView}>
@@ -349,39 +375,51 @@ export function PinLoginScene(props: Props) {
             spinner={hasWait || pin.length === 4}
           />
         )}
-        <EdgeAnim enter={{ type: 'fadeInDown', distance: 20 }}>
-          {renderBiometricImage()}
-        </EdgeAnim>
-        <EdgeAnim enter={{ type: 'fadeInDown', distance: 40 }}>
-          <UnscaledText style={styles.biometricImageText}>
-            {renderBiometricImageText()}
-          </UnscaledText>
-        </EdgeAnim>
+        {/* Leaving the scene should not fade these over the next one: */}
+        <LayoutAnimationConfig skipExiting>
+          <EdgeAnim
+            enter={fadeInDown20}
+            exit={fadeOutDown}
+            visible={showBiometric}
+          >
+            {renderBiometricImage()}
+          </EdgeAnim>
+          <EdgeAnim
+            enter={fadeInDown40}
+            exit={fadeOutDown}
+            visible={showBiometric}
+          >
+            <UnscaledText style={styles.biometricImageText}>
+              {renderBiometricImageText()}
+            </UnscaledText>
+          </EdgeAnim>
+        </LayoutAnimationConfig>
       </View>
     )
   }
 
   const renderItems = (item: { item: LoginUserInfo }) => {
     return (
-      <UserListItem
-        userInfo={item.item}
-        onClick={handleSelectUser}
-        onDelete={handleDelete}
-        // TODO: New dropdown visual design for this scene OR
-        // New design for combined password/pin scene
-        onLayout={() => {}}
-      />
+      <EdgeAnim exit={fadeOut}>
+        <UserListItem
+          userInfo={item.item}
+          onClick={handleSelectUser}
+          onDelete={handleDelete}
+          // TODO: New dropdown visual design for this scene OR
+          // New design for combined password/pin scene
+          onLayout={() => {}}
+        />
+      </EdgeAnim>
     )
   }
 
   const renderBiometricImage = () => {
-    if (userInfo == null || !userInfo.touchLoginEnabled) return null
-
     if (biometryType === 'FaceID') {
       return (
         <EdgeTouchableOpacity
           onPress={handleBiometricId}
           disabled={isBiometricDisabled}
+          testID="biometricLogin"
         >
           <SvgXml
             xml={FaceIdXml}
@@ -397,6 +435,7 @@ export function PinLoginScene(props: Props) {
         <EdgeTouchableOpacity
           onPress={handleBiometricId}
           disabled={isBiometricDisabled}
+          testID="biometricLogin"
         >
           <MaterialCommunityIcons
             name="fingerprint"
@@ -410,7 +449,6 @@ export function PinLoginScene(props: Props) {
   }
 
   const renderBiometricImageText = () => {
-    if (userInfo == null || !userInfo.touchLoginEnabled) return ''
     if (biometryType === 'FaceID') {
       return lstrings.use_faceId
     }
@@ -470,7 +508,7 @@ function translateNetworkError(
       lstrings.pin_network_error_full_password
     )
   }
-  if (userInfo.keyLoginEnabled) {
+  if (userInfo.touchLoginEnabled) {
     return sprintf(
       lstrings.network_error_generic_1s,
       lstrings.pin_network_error_biometric

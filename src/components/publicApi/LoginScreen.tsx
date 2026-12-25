@@ -7,6 +7,7 @@ import { Branding, ParentButton } from '../../types/Branding'
 import { Router } from '../navigation/Router'
 import { ReduxStore } from '../services/ReduxStore'
 import { changeFont } from '../services/ThemeContext'
+import { TouchStateRefresher } from '../services/TouchStateRefresher'
 import {
   AppConfig,
   asExperimentConfig,
@@ -233,6 +234,7 @@ export function LoginScreen(props: Props): JSX.Element {
       }}
       initialAction={initializeLogin()}
     >
+      <TouchStateRefresher />
       <Router branding={branding} />
     </ReduxStore>
   )
