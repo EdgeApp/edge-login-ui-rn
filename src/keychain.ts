@@ -51,6 +51,8 @@ interface NativeMethods {
   /**
    * True if a secret exists and the current biometric enrollment may read it.
    * This never prompts and never changes the stored secret.
+   * Android keeps an empty entry after `clearKeychain`, which still counts,
+   * so check the keychain file first.
    */
   hasValidKeychainString: (name: string) => Promise<boolean>
 }
@@ -59,6 +61,8 @@ const nativeMethods: NativeMethods = NativeModules.AbcCoreJsUi
 
 /**
  * Should be called at login to ensure biometric login is properly enabled.
+ * This saves the login for the biometric enrollment the device has now.
+ * A biometric login only does so while its own saved login is still valid.
  * @param account The account that has just logged in.
  */
 export async function refreshTouchId(account: EdgeAccount): Promise<void> {
@@ -67,6 +71,15 @@ export async function refreshTouchId(account: EdgeAccount): Promise<void> {
   const status = getKeychainStatus(file, account)
 
   if (supported && status !== false && !account.isDuressAccount) {
+    // Any login except a biometric one renews a login that is not valid:
+    if (
+      account.keyLogin &&
+      typeof status === 'string' &&
+      !(await isBiometricKeyValid(status))
+    ) {
+      return
+    }
+
     const loginKey = await account.getLoginKey()
     const location =
       typeof status === 'string' ? status : account.rootLoginId + '_loginId'
@@ -85,6 +98,10 @@ export async function isTouchEnabled(account: EdgeAccount): Promise<boolean> {
   return supported && typeof status === 'string'
 }
 
+/**
+ * Turns biometric login on for a logged-in account,
+ * and saves the login for the biometric enrollment the device has now.
+ */
 export async function enableTouchId(account: EdgeAccount): Promise<void> {
   const supported = await supportsTouchId()
   const file = await readKeychainFile()
@@ -143,8 +160,7 @@ export async function getSupportedBiometryType(): Promise<BiometryType> {
 
 /**
  * Looks up the stored biometric secret for a user.
- * Returns undefined if there is no secret, the biometric enrollment changed,
- * or the user denies the request.
+ * Returns undefined if there is no valid secret, or the user denies the request.
  */
 export async function getLoginKey(
   userInfo: EdgeUserInfo,
@@ -161,7 +177,7 @@ export async function getLoginKey(
 
   // Redux can be stale, so a tap cannot rely on the icon having been hidden:
   if (!(await isBiometricKeyValid(status))) {
-    console.log('Biometric enrollment changed since this login was saved')
+    console.log('The saved biometric login is not valid')
     return
   }
 
@@ -208,7 +224,9 @@ export async function getInvalidBiometricKeys(
 /**
  * A native failure hides biometric login, since the read it guards would
  * fail or could not be trusted. The list is rebuilt on every load, so a
- * transient failure only lasts until the next one.
+ * transient failure only hides the button until the next one. An account
+ * with no PIN login goes to its password login meanwhile, and a later load
+ * does not bring it back to the PIN scene.
  */
 async function isBiometricKeyValid(key: string): Promise<boolean> {
   try {

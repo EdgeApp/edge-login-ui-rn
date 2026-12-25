@@ -5,7 +5,10 @@ import { KeychainInfo } from '../util/keychainFile'
 export interface TouchState {
   readonly touchFile: KeychainInfo[]
   readonly biometryType: BiometryType
-  /** Keychain entries the current biometric enrollment can no longer read. */
+  /**
+   * Keychain entries the current biometric enrollment can no longer read.
+   * Always empty when `biometryType` is false, since nothing is checked then.
+   */
   readonly invalidKeys: readonly string[]
 }
 

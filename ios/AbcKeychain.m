@@ -277,9 +277,8 @@
 }
 
 // A secret with no saved state was written before this check existed, so it
-// needs a trusted login. Every login rewrites the secret and records the
-// current enrollment, and a biometric login only runs while the state
-// matches, so only a trusted login can record a changed enrollment.
+// needs a trusted login. Saving a secret records the current enrollment.
+// See refreshTouchId and enableTouchId in src/keychain.ts for when that runs.
 + (BOOL) hasValidKeychainString:(NSString *)key error:(NSError **)error;
 {
   if (![AbcKeychain hasKeychainItem:key error:error]) return NO;
