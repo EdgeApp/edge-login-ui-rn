@@ -4,6 +4,7 @@ import { NativeModules, Platform } from 'react-native'
 import { BiometryType } from './components/publicApi/publicTypes'
 import {
   getKeychainStatus,
+  KeychainInfo,
   readKeychainFile,
   saveKeychainStatus
 } from './util/keychainFile'
@@ -15,12 +16,15 @@ interface NativeMethods {
   >
 
   /**
-   * Stores a secret on either iOS and Android.
+   * Stores a secret on either iOS or Android. On iOS, this also stores the
+   * current biometric enrollment state beside it.
+   * Rejects if anything could not be stored.
    */
   setKeychainString: (secret: string, name: string) => Promise<void>
 
   /**
    * Forgets a secret on either iOS or Android.
+   * Android rejects if this fails, but iOS always resolves.
    */
   clearKeychain: (name: string) => Promise<void>
 
@@ -46,12 +50,22 @@ interface NativeMethods {
     name: string,
     promptString: string
   ) => Promise<string | undefined>
+
+  /**
+   * True if a secret exists and the current biometric enrollment may read it.
+   * This never prompts and never changes the stored secret.
+   * Android keeps an empty entry after `clearKeychain`, which still counts,
+   * so check the keychain file first.
+   */
+  hasValidKeychainString: (name: string) => Promise<boolean>
 }
 
 const nativeMethods: NativeMethods = NativeModules.AbcCoreJsUi
 
 /**
  * Should be called at login to ensure biometric login is properly enabled.
+ * This saves the login for the biometric enrollment the device has now.
+ * A biometric login only does so while its own saved login is still valid.
  * @param account The account that has just logged in.
  */
 export async function refreshTouchId(account: EdgeAccount): Promise<void> {
@@ -60,6 +74,15 @@ export async function refreshTouchId(account: EdgeAccount): Promise<void> {
   const status = getKeychainStatus(file, account)
 
   if (supported && status !== false && !account.isDuressAccount) {
+    // Any login except a biometric one renews a login that is not valid:
+    if (
+      account.keyLogin &&
+      typeof status === 'string' &&
+      !(await isBiometricKeyValid(status))
+    ) {
+      return
+    }
+
     const loginKey = await account.getLoginKey()
     const location =
       typeof status === 'string' ? status : account.rootLoginId + '_loginId'
@@ -78,6 +101,10 @@ export async function isTouchEnabled(account: EdgeAccount): Promise<boolean> {
   return supported && typeof status === 'string'
 }
 
+/**
+ * Turns biometric login on for a logged-in account,
+ * and saves the login for the biometric enrollment the device has now.
+ */
 export async function enableTouchId(account: EdgeAccount): Promise<void> {
   const supported = await supportsTouchId()
   const file = await readKeychainFile()
@@ -101,12 +128,15 @@ export async function disableTouchId(account: EdgeAccount): Promise<void> {
   const file = await readKeychainFile()
   const status = getKeychainStatus(file, account)
 
-  if (supported && typeof status === 'string') {
-    await nativeMethods.clearKeychain(status)
-  }
-
-  // Update the file:
+  // Update the file first, so that biometric login is off
+  // even if the secret cannot be cleared:
   await saveKeychainStatus(file, account, false)
+
+  if (supported && typeof status === 'string') {
+    await nativeMethods.clearKeychain(status).catch((error: unknown) => {
+      console.log(error) // Nothing uses the secret now
+    })
+  }
 }
 
 export async function getSupportedBiometryType(): Promise<BiometryType> {
@@ -136,7 +166,7 @@ export async function getSupportedBiometryType(): Promise<BiometryType> {
 
 /**
  * Looks up the stored biometric secret for a user.
- * Returns undefined if there is no secret, or if the user denies the request.
+ * Returns undefined if there is no valid secret, or the user denies the request.
  */
 export async function getLoginKey(
   userInfo: EdgeUserInfo,
@@ -148,6 +178,12 @@ export async function getLoginKey(
   const status = getKeychainStatus(file, userInfo)
 
   if (!supported || typeof status !== 'string') {
+    return
+  }
+
+  // Redux can be stale, so a tap cannot rely on the icon having been hidden:
+  if (!(await isBiometricKeyValid(status))) {
+    console.log('The saved biometric login is not valid')
     return
   }
 
@@ -174,6 +210,36 @@ export async function getLoginKey(
     } catch (error) {
       console.log(error) // showError?
     }
+  }
+}
+
+/**
+ * Lists the secrets in the keychain file that the current biometric enrollment
+ * can no longer read, per docs/biometric-login-policy.md.
+ */
+export async function getInvalidBiometricKeys(
+  file: KeychainInfo[]
+): Promise<string[]> {
+  const keys = file
+    .map(info => info.key)
+    .filter((key): key is string => typeof key === 'string')
+  const valid = await Promise.all(keys.map(isBiometricKeyValid))
+  return keys.filter((_, index) => !valid[index])
+}
+
+/**
+ * A native failure hides biometric login, since the read it guards would
+ * fail or could not be trusted. The list is rebuilt on every load, so a
+ * transient failure only hides the button until the next one. An account
+ * with no PIN login goes to its password login meanwhile, and a later load
+ * does not bring it back to the PIN scene.
+ */
+async function isBiometricKeyValid(key: string): Promise<boolean> {
+  try {
+    return await nativeMethods.hasValidKeychainString(key)
+  } catch (error: unknown) {
+    console.log(error)
+    return false
   }
 }
 
