@@ -13,9 +13,11 @@
 - `npm run fix` - Auto-fix linting issues (`eslint . --fix`)
 - `npm run flow` - Flow type checking
 - `tsc` - TypeScript type checking
-- `npm run precommit` - Full pre-commit check (lint-staged, flow, tsc)
+- `npm test` - `tsc` and `flow` type checking, then the Masonfile's tests (`Masonfile.test.ts`, on `node:test`)
+- `npm run types.masonfile` - Type-check `Masonfile.ts` against `@edge.app/mason-types` (`tsconfig.masonfile.json`; `tsc` skips the Masonfile)
+- `npm run precommit` - Full pre-commit check (lint-staged, `npm test`, then `npm run types.masonfile`)
 - `npm run prepare` - Build the published `lib/` output (rimraf, tsc, copy Flow entry + assets)
-- This repo has no Jest suite; verification is `tsc` + `flow` + ESLint
+- This repo has no Jest suite; verification is `npm test` (`tsc` + `flow` + the Masonfile's tests) + ESLint
 
 ## Code Style Guidelines
 
@@ -30,7 +32,7 @@
 - **Component Reuse**: Strongly prefer reusing existing shared components over building new ones or dropping to raw library primitives. Before adding UI, look for a component that already covers the need (e.g. text via `EdgeText`), and keep color, sizing, and styling driven by `useTheme()` rather than hard-coded per call site. For warning/error surfaces use the UI4 `AlertCard` (`src/components/ui4/AlertCard.tsx`), not the older bordered `common/WarningCard`. When nothing suitable exists, add a reusable, themed definition instead of a one-off
 - **Spacing**: Keep a minimum of 1rem TOTAL space between an element and its neighbors, including screen edges. "Total" is the sum contributed across nearby and parent elements, so examine them rather than each element in isolation: scene-edge padding from `ThemedScene` (`paddingRem`, default 0.5rem) plus an element's own 0.5rem margins via `Space`/`useSpaceStyle` compose to the 1rem total. An explicit override always takes precedence: the "unless otherwise specified" escape hatch applies to every case, screen edges included. The only built-in exception is flex layouts, which rely on flex gap and alignment for sibling spacing; even there, the 1rem screen-edge minimum still applies. Express spacing in rem through the layout primitives instead of hard-coded pixel margins
 - **Hooks**: Custom hooks in `src/hooks/`, follow `use*` naming convention
-- **Testing**: No Jest suite in this repo; rely on `tsc` and `flow` type-checking plus ESLint
+- **Testing**: No Jest suite in this repo; rely on `npm test` (`tsc` and `flow` type-checking plus the Masonfile's tests) and ESLint
 
 ## Sync With edge-react-gui
 
