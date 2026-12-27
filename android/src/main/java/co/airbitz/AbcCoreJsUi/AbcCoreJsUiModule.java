@@ -42,7 +42,6 @@ import javax.net.ssl.SSLContext;
 import okio.ByteString;
 
 public class AbcCoreJsUiModule extends ReactContextBaseJavaModule {
-  private static final String TAG = AbcCoreJsUiModule.class.getSimpleName();
   private static final String ABC_CORE_JS_UI_MODULE = "AbcCoreJsUi";
   private static final String FINGERPRINT_SUPPORTED_NAME = "Fingerprint";
   private Context AppContext;
@@ -74,10 +73,6 @@ public class AbcCoreJsUiModule extends ReactContextBaseJavaModule {
     StringBuffer stringBuffer = new StringBuffer("");
     BufferedReader bufferedReader = null;
     HttpsURLConnection urlConnection = null;
-    Log.d(TAG, method + ": " + url + " ");
-    for (int i = 0; i < headers.size(); i++) {
-      Log.d(TAG, "header: " + headers.getString(i));
-    }
     try {
       SSLContext context = SSLContext.getInstance("TLS");
       context.init(null, null, null);
@@ -116,8 +111,9 @@ public class AbcCoreJsUiModule extends ReactContextBaseJavaModule {
         readLine = bufferedReader.readLine();
       }
     } catch (Exception e) {
-      e.printStackTrace();
-      promise.reject(e);
+      // The message can hold the URL, so only report what kind of failure it was.
+      promise.reject("ErrorFetch", "Request failed: " + e.getClass().getSimpleName());
+      return;
     } finally {
       if (urlConnection != null) {
         urlConnection.disconnect();
@@ -126,7 +122,7 @@ public class AbcCoreJsUiModule extends ReactContextBaseJavaModule {
         try {
           bufferedReader.close();
         } catch (IOException e) {
-          e.printStackTrace();
+          // The response is already complete, so a failed close loses nothing.
         }
       }
     }
