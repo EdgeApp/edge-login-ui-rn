@@ -189,7 +189,13 @@ export const ChangeRecoveryScene = (props: Props) => {
       if (emailAddress == null) {
         await shareRecovery(username, recoveryKey, branding)
       } else {
-        await sendRecoveryEmail(emailAddress, username, recoveryKey, branding)
+        const isSent = await sendRecoveryEmail(
+          emailAddress,
+          username,
+          recoveryKey,
+          branding
+        )
+        if (!isSent) return
       }
       await Airship.show<'ok' | undefined>(bridge => (
         <ButtonsModal
