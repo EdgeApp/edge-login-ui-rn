@@ -37,7 +37,8 @@ export const LandingScene = (props: Props) => {
       data: {
         name: 'login',
         params: {
-          username: initialUserInfo?.username ?? '',
+          loginId: initialUserInfo?.loginId,
+          username: initialUserInfo?.username,
           passwordOnly: true
         }
       }

@@ -3,6 +3,7 @@ import { View } from 'react-native'
 
 import { Branding } from '../../types/Branding'
 import { useSelector } from '../../types/ReduxTypes'
+import { makeRouteKeys } from '../../util/routeKey'
 import { MaybeProvideLoginUi } from '../publicApi/LoginUiProvider'
 import {
   ChangePasswordScene,
@@ -45,6 +46,7 @@ interface Props {
 
 export function Router(props: Props) {
   const route = useSelector(state => state.scene)
+  const [getRouteKey] = React.useState(makeRouteKeys)
 
   function renderContent() {
     switch (route.name) {
@@ -77,7 +79,14 @@ export function Router(props: Props) {
       case 'loading':
         return <LoadingScene route={route} />
       case 'login':
-        return <LoginScene branding={props.branding} route={route} />
+        // The scene seeds its account from the route, so each one needs a mount:
+        return (
+          <LoginScene
+            key={getRouteKey(route)}
+            branding={props.branding}
+            route={route}
+          />
+        )
       case 'otpError':
         return <OtpErrorScene branding={props.branding} route={route} />
       case 'otpRepair':

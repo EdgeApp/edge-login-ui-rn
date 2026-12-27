@@ -2,11 +2,10 @@ import * as React from 'react'
 import { View } from 'react-native'
 
 import { lstrings } from '../../common/locales/strings'
+import { LoginFlavor } from '../../util/loginUsers'
 import { EdgeTouchableOpacity } from '../common/EdgeTouchableOpacity'
 import { UnscaledText } from '../common/UnscaledText'
 import { cacheStyles, Theme, useTheme } from '../services/ThemeContext'
-
-export type LoginFlavor = 'password' | 'pin'
 
 interface Props {
   flavor: LoginFlavor

@@ -122,6 +122,7 @@ export const ChangePinScene = (props: SceneProps<'changePin'>) => {
   const { route } = props
   const { account } = route.params
   const { onComplete = () => {} } = useImports()
+  const dispatch = useDispatch()
 
   const handleSubmit = useHandler(async (pin: string) => {
     Keyboard.dismiss()
@@ -136,6 +137,7 @@ export const ChangePinScene = (props: SceneProps<'changePin'>) => {
         }
       }
       await account.changePin({ pin })
+      dispatch({ type: 'PIN_CHANGED', data: { loginId: account.rootLoginId } })
       showToast(lstrings.pin_changed)
       onComplete()
     } catch (e) {
@@ -170,6 +172,7 @@ export const ResecurePinScene = (props: SceneProps<'resecurePin'>) => {
         }
       }
       await account.changePin({ pin })
+      dispatch({ type: 'PIN_CHANGED', data: { loginId: account.rootLoginId } })
       showToast(lstrings.pin_changed)
       handleComplete()
     } catch (e) {

@@ -244,6 +244,7 @@
   "terms_two_alt": " I understand that if I lose my device or uninstall the app without first backing up my account with a username and password, my digital assets cannot be retrieved.",
   "terms_two": "I understand that if I lose this device or uninstall the app, my digital assets can only be recovered with my username and password",
   "to_fix": "to fix",
+  "biometric_prompt_1s": "Touch to login user: \"%1$s\"",
   "use_faceId": "Use Face ID",
   "use_fingerprint": "Use Fingerprint",
   "use_touchId": "Use Touch ID",

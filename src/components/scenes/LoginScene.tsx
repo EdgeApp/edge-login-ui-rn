@@ -1,12 +1,4 @@
-import {
-  asMaybeNetworkError,
-  asMaybeOtpError,
-  asMaybePasswordError,
-  asMaybeUsernameError,
-  EdgeAccount,
-  EdgeUserInfo,
-  NetworkError
-} from 'edge-core-js'
+import { asMaybeNetworkError, asMaybeOtpError, EdgeAccount } from 'edge-core-js'
 import * as React from 'react'
 import { Keyboard, LayoutChangeEvent, Platform, View } from 'react-native'
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
@@ -20,6 +12,7 @@ import Animated, {
   useSharedValue,
   withTiming
 } from 'react-native-reanimated'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import { SvgXml } from 'react-native-svg'
 import { sprintf } from 'sprintf-js'
 
@@ -29,21 +22,52 @@ import { FaceIdXml } from '../../assets/xml/FaceId'
 import { lstrings } from '../../common/locales/strings'
 import { useHandler } from '../../hooks/useHandler'
 import { useImports } from '../../hooks/useImports'
-import { LoginUserInfo, useLocalUsers } from '../../hooks/useLocalUsers'
+import { useLocalUsers } from '../../hooks/useLocalUsers'
 import { getLoginKey } from '../../keychain'
-import { formatNumber } from '../../locales/intl'
 import { Branding } from '../../types/Branding'
 import { useDispatch, useSelector } from '../../types/ReduxTypes'
 import { SceneProps } from '../../types/routerTypes'
 import { base58 } from '../../util/base58'
 import { attemptLogin, LoginAttempt } from '../../util/loginAttempt'
+import { logUnknownLoginError } from '../../util/loginErrorLog'
+import {
+  makeLoginTracker,
+  runBiometricLogin,
+  settleLogin
+} from '../../util/loginTracker'
+import {
+  findSeedUser,
+  findUser,
+  getDisplayUsername,
+  getSeedFlavor,
+  hasPinOrBiometric,
+  isSelectedUser,
+  LoginFlavor,
+  LoginUserInfo,
+  pickPinUser,
+  pickRemainingUser,
+  pickSelectedFlavor
+} from '../../util/loginUsers'
+import {
+  canSubmitPassword,
+  getPasswordError,
+  PasswordErrorInfo
+} from '../../util/passwordErrors'
+import { isLoginRunning, PIN_LENGTH, pressPinKey } from '../../util/pinEntry'
+import {
+  getPinError,
+  getWaitSeconds,
+  shouldKeepPinError
+} from '../../util/pinErrors'
 import { FourDigitDisplay } from '../abSpecific/FourDigitDisplay'
 import { LogoImageHeader } from '../abSpecific/LogoImageHeader'
 import { PinKeypad } from '../abSpecific/PinKeypad'
 import { UserListItem } from '../abSpecific/UserListItem'
 import { ButtonsView } from '../buttons/ButtonsView'
+import { EdgeButton } from '../buttons/EdgeButton'
 import { EdgeAnim } from '../common/EdgeAnim'
 import { EdgeTouchableOpacity } from '../common/EdgeTouchableOpacity'
+import { EdgeTouchableWithoutFeedback } from '../common/EdgeTouchableWithoutFeedback'
 import { UnscaledText } from '../common/UnscaledText'
 import {
   ChevronDownIcon,
@@ -59,7 +83,7 @@ import { TextInputModal } from '../modals/TextInputModal'
 import { Airship, showError, showToast } from '../services/AirshipInstance'
 import { cacheStyles, Theme, useTheme } from '../services/ThemeContext'
 import { FilledTextInput, FilledTextInputRef } from '../themed/FilledTextInput'
-import { LoginFlavor, LoginFlavorToggle } from '../themed/LoginFlavorToggle'
+import { LoginFlavorToggle } from '../themed/LoginFlavorToggle'
 import { ThemedScene } from '../themed/ThemedScene'
 
 const MAX_DISPLAYED_LOCAL_USERS = 5
@@ -79,19 +103,8 @@ interface Props extends SceneProps<'login'> {
   branding: Branding
 }
 
-interface PinErrorInfo {
-  message: string
-  /** Epoch milliseconds when the lockout ends, or 0 when there is none. */
-  lockedUntil: number
-}
-
 export const LoginScene = (props: Props): React.ReactElement => {
   const { branding, route } = props
-  const {
-    loginId: initialLoginId,
-    username: initialUsername = '',
-    passwordOnly = false
-  } = route.params
   const {
     accountOptions,
     context,
@@ -109,44 +122,34 @@ export const LoginScene = (props: Props): React.ReactElement => {
   const hasMultipleUsers = localUsers.length > 1
   const hasSavedUsers = localUsers.length > 0
 
-  // Resolve the user identified by the route params, used to seed local state:
-  const initialUser = React.useMemo<LoginUserInfo | undefined>(
-    () => findSeedUser(localUsers, initialLoginId, initialUsername),
-    // Only seed on mount; selection afterwards is managed in local state and
-    // re-seeded by the route-params effect below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    []
+  // The account the route names. `Router` mounts a fresh scene for every
+  // navigation, and selection afterwards is managed in local state:
+  const [initialUser] = React.useState(() =>
+    findSeedUser(localUsers, route.params)
   )
-
-  const initialPinEnabled = hasPinOrBiometric(initialUser)
 
   // ---------------------------------------------------------------------
   // State
   // ---------------------------------------------------------------------
 
   const [flavor, setFlavor] = React.useState<LoginFlavor>(
-    !passwordOnly && initialPinEnabled ? 'pin' : 'password'
+    getSeedFlavor(initialUser, route.params)
   )
   const [activeLoginId, setActiveLoginId] = React.useState<string | undefined>(
-    initialUser?.loginId ?? initialLoginId
+    initialUser?.loginId ?? route.params.loginId
   )
-  const [activeUsername, setActiveUsername] = React.useState(
-    initialUser?.username ?? initialUsername
+  const [enteredUsername, setEnteredUsername] = React.useState(
+    initialUser?.username ?? route.params.username ?? ''
   )
 
   const [password, setPassword] = React.useState('')
   const [pin, setPin] = React.useState('')
-  const [passwordErrorMessage, setPasswordErrorMessage] = React.useState<
-    string | undefined
+  const [passwordError, setPasswordError] = React.useState<
+    PasswordErrorInfo | undefined
   >(undefined)
-  const [usernameErrorMessage, setUsernameErrorMessage] = React.useState<
-    string | undefined
-  >(undefined)
-  // A lockout belongs to one account and outlives a change of flavor or account,
-  // so PIN errors are stored by loginId:
-  const [pinErrors, setPinErrors] = React.useState<
-    Record<string, PinErrorInfo>
-  >({})
+  // A lockout belongs to one account and outlives this scene, so PIN errors are
+  // stored in redux by loginId:
+  const pinErrors = useSelector(state => state.pinErrors)
   const [now, setNow] = React.useState(Date.now)
   const [spinner, setSpinner] = React.useState(false)
   const [biometricBusy, setBiometricBusy] = React.useState(false)
@@ -158,13 +161,10 @@ export const LoginScene = (props: Props): React.ReactElement => {
   const [contentHeight, setContentHeight] = React.useState(0)
 
   const passwordInputRef = React.useRef<FilledTextInputRef>(null)
-  // Goes up each time the route replaces the account on the scene. A login that
-  // started before that must not write its outcome over the new account:
-  const seedCountRef = React.useRef(0)
-  // Each NAVIGATE stores a fresh params object, so identity detects a repeat
-  // navigation even when its values match the ones already seeded (a security
-  // alert picking the startup account after the user switched away):
-  const lastParams = React.useRef(route.params)
+  // Focuses the password field once the password flavor has rendered:
+  const shouldFocusPasswordRef = React.useRef(false)
+  // Disowns the running login when the user leaves the scene:
+  const [loginTracker] = React.useState(makeLoginTracker)
   // Once the user picks a flavor (toggle, user selection, or typing), stop
   // deriving it from the resolved account:
   const hasPickedFlavorRef = React.useRef(false)
@@ -176,28 +176,39 @@ export const LoginScene = (props: Props): React.ReactElement => {
   const biometryType = useSelector(state => state.touch.biometryType)
 
   const activeUser = React.useMemo<LoginUserInfo | undefined>(
-    () => findUser(localUsers, activeLoginId, activeUsername),
-    [localUsers, activeLoginId, activeUsername]
+    () => findUser(localUsers, activeLoginId, enteredUsername),
+    [localUsers, activeLoginId, enteredUsername]
   )
+
+  // A route can name an account by loginId alone, and `localUsers` can load
+  // after mount, so an account selected by loginId supplies its own username:
+  const activeUsername =
+    activeLoginId != null
+      ? activeUser?.username ?? enteredUsername
+      : enteredUsername
 
   // `passwordOnly` picks the STARTING flavor and nothing more: every caller
   // (Landing "Sign in", the startup route, the OTP retry, new-account sign-in)
   // is an ordinary entry point, not a re-auth boundary. Gating `pinEnabled` on
-  // it would strand guest accounts, which have no username or password to type.
-  const pinEnabled = hasPinOrBiometric(activeUser)
+  // it would strand guest accounts, which have no username or password to type:
+  const pinUser = pickPinUser(localUsers, activeUser, activeUsername)
+  const pinEnabled = hasPinOrBiometric(pinUser)
 
   const pinErrorInfo =
     activeUser != null ? pinErrors[activeUser.loginId] : undefined
-  const waitSeconds =
-    pinErrorInfo != null
-      ? Math.max(0, Math.ceil((pinErrorInfo.lockedUntil - now) / 1000))
-      : 0
+  const waitSeconds = getWaitSeconds(pinErrorInfo, now)
   const hasWait = waitSeconds > 0
 
   // A login captures its credentials when it starts, so switching flavor or
   // account mid-request would finish the login for an account the UI no longer
   // shows. Freeze those controls until the in-flight attempt settles:
-  const isLoginInFlight = spinner || biometricBusy || pin.length === 4
+  const isLoginInFlight = isLoginRunning(spinner || biometricBusy, pin)
+
+  const isPasswordReady = canSubmitPassword(
+    activeUsername,
+    password,
+    passwordError
+  )
 
   const mDropContainerStyle = React.useMemo(() => {
     return { top: inputHeight }
@@ -262,17 +273,24 @@ export const LoginScene = (props: Props): React.ReactElement => {
   // ---------------------------------------------------------------------
 
   const clearErrors = useHandler(() => {
-    setPinErrors(onlyLockouts)
-    setPasswordErrorMessage(undefined)
-    setUsernameErrorMessage(undefined)
+    dispatch({ type: 'CLEAR_PIN_ERRORS', data: { now: Date.now() } })
+    setPasswordError(undefined)
   })
 
   const selectUser = useHandler((userInfo: LoginUserInfo | undefined) => {
     setActiveLoginId(userInfo?.loginId)
-    setActiveUsername(userInfo?.username ?? '')
+    setEnteredUsername(userInfo?.username ?? '')
     setPassword('')
     setPin('')
     clearErrors()
+  })
+
+  const selectRemainingUser = useHandler((remaining: LoginUserInfo[]) => {
+    const next = pickRemainingUser(remaining, flavor)
+    // The route may still name the account that left, so stop following it:
+    hasPickedFlavorRef.current = true
+    selectUser(next.user)
+    setFlavor(next.flavor)
   })
 
   const handleScrollViewLayout = useHandler((event: LayoutChangeEvent) => {
@@ -298,6 +316,10 @@ export const LoginScene = (props: Props): React.ReactElement => {
     }
   })
 
+  const handleCloseUsernameList = useHandler(() => {
+    setShowUsernameList(false)
+  })
+
   const handleToggleUsernameList = useHandler(() => {
     if (isLoginInFlight) return
     if (!showUsernameList) Keyboard.dismiss()
@@ -305,25 +327,27 @@ export const LoginScene = (props: Props): React.ReactElement => {
   })
 
   const handleSelectPassword = useHandler(() => {
-    // Re-tapping the selected pill must not clear what the user has typed:
-    if (isLoginInFlight || flavor === 'password') return
-    hasPickedFlavorRef.current = true
+    if (isLoginInFlight) return
     setShowUsernameList(false)
+    hasPickedFlavorRef.current = true
+    // Re-tapping the selected pill must not clear what the user has typed:
+    if (flavor === 'password') return
     setFlavor('password')
     clearErrors()
   })
 
   const handleSelectPin = useHandler(() => {
-    if (isLoginInFlight || flavor === 'pin') return
+    if (isLoginInFlight) return
+    setShowUsernameList(false)
+    if (flavor === 'pin') return
     if (!pinEnabled) {
       showToast(lstrings.pin_not_enabled_enter_password)
       return
     }
+    Keyboard.dismiss()
     hasPickedFlavorRef.current = true
-    setShowUsernameList(false)
+    selectUser(pinUser)
     setFlavor('pin')
-    setPin('')
-    clearErrors()
   })
 
   const handleSelectUser = useHandler((userInfo: LoginUserInfo) => {
@@ -332,28 +356,40 @@ export const LoginScene = (props: Props): React.ReactElement => {
     setShowUsernameList(false)
     selectUser(userInfo)
 
-    const nextPinEnabled = hasPinOrBiometric(userInfo)
-    if (nextPinEnabled && userInfo.username == null) {
-      // Guest/light accounts have no username, so password login is impossible:
-      // jump straight to the PIN/biometric flavor.
-      setFlavor('pin')
-    } else if (flavor === 'pin' && !nextPinEnabled) {
-      // Auto-toggle back to the password flavor with the selected username:
-      setFlavor('password')
-      showToast(lstrings.pin_not_enabled_enter_password)
+    const nextFlavor = pickSelectedFlavor(userInfo, flavor)
+    setFlavor(nextFlavor)
+    if (nextFlavor === 'pin') return
+    if (flavor === 'password') {
+      passwordInputRef.current?.focus()
+      return
     }
+    shouldFocusPasswordRef.current = true
+    showToast(lstrings.pin_not_enabled_enter_password)
   })
 
   const handleChangeUsername = useHandler((text: string) => {
+    // The keyboard can still be open on this field when a login starts:
+    if (isLoginInFlight) return
     hasPickedFlavorRef.current = true
     setShowUsernameList(false)
     setActiveLoginId(undefined)
-    setActiveUsername(text.toLowerCase())
-    setPasswordErrorMessage(undefined)
-    setUsernameErrorMessage(undefined)
+    setEnteredUsername(text.toLowerCase())
+    setPasswordError(undefined)
+  })
+
+  // Runs after the forget request settles, so it needs the values of the latest
+  // render rather than the ones `handleDelete` started with:
+  const handleAccountForgotten = useHandler((userInfo: LoginUserInfo) => {
+    setShowUsernameList(false)
+
+    if (!isSelectedUser(userInfo, activeLoginId, activeUsername)) return
+    selectRemainingUser(
+      localUsers.filter(user => user.loginId !== userInfo.loginId)
+    )
   })
 
   const handleDelete = useHandler((userInfo: LoginUserInfo) => {
+    if (isLoginInFlight) return
     Keyboard.dismiss()
     Airship.show<'cancel' | 'ok' | undefined>(bridge => (
       <ButtonsModal
@@ -379,47 +415,21 @@ export const LoginScene = (props: Props): React.ReactElement => {
           // @ts-expect-error This legacy method has been removed:
           await context.deleteLocalAccount(username)
         }
-        setShowUsernameList(false)
-
-        // If we forgot the active user, move the selection to a remaining
-        // account so PIN/biometric login no longer targets the removed loginId:
-        // Compare against the resolved user: typing a saved username clears
-        // `activeLoginId` but still resolves `activeUser` to that account.
-        if (userInfo.loginId === activeUser?.loginId) {
-          const nextUser = localUsers.find(
-            user => user.loginId !== userInfo.loginId
-          )
-          // Treat this as a deliberate flavor resolution for the remaining
-          // account, so the route-param re-seed effect (which derives flavor
-          // from the now-stale `initialLoginId`/`initialUsername`) does not
-          // override it and force the password flavor on a PIN-capable account:
-          hasPickedFlavorRef.current = true
-          selectUser(nextUser)
-          const nextPinEnabled = hasPinOrBiometric(nextUser)
-          if (nextPinEnabled && nextUser?.username == null) {
-            // A remaining guest has no username to type a password for, so
-            // match `handleSelectUser` and land on the PIN/biometric flavor:
-            setFlavor('pin')
-          } else if (flavor === 'pin' && !nextPinEnabled) {
-            setFlavor('password')
-          }
-        }
+        handleAccountForgotten(userInfo)
       })
-      .catch((err: unknown) => {
-        if (asMaybeNetworkError(err) != null) {
-          showError(lstrings.network_error_generic)
-          return
-        }
-        showError(err)
+      .catch((error: unknown) => {
+        showLoginError(error)
       })
   })
 
   const handlePasswordChange = useHandler((value: string) => {
-    // Typing a password is a deliberate commitment to the password flavor, so
-    // stop the route re-seed effect from deriving the flavor (and hiding the
-    // password UI) if `localUsers` / biometry state resolves mid-entry:
+    // A failure of the running login must not land on a password it never sent:
+    if (isLoginInFlight) return
+    // Typing a password commits to the password flavor. Without this, saved
+    // accounts or biometry state that resolve mid-entry could hide the field:
     hasPickedFlavorRef.current = true
-    setPasswordErrorMessage(undefined)
+    // Only a new username can fix an error on that field:
+    if (passwordError?.field === 'password') setPasswordError(undefined)
     setPassword(value)
   })
 
@@ -428,9 +438,8 @@ export const LoginScene = (props: Props): React.ReactElement => {
   })
 
   const handleSubmitPassword = useHandler(() => {
-    // The keyboard's Done key bypasses the disabled submit button, so repeat its
-    // gate here:
-    if (spinner || activeUsername === '' || password === '') return
+    // The keyboard's Done key bypasses the disabled submit button:
+    if (spinner || !isPasswordReady) return
 
     const otpAttempt: LoginAttempt = {
       type: 'password',
@@ -438,10 +447,12 @@ export const LoginScene = (props: Props): React.ReactElement => {
       password
     }
 
-    const seedCount = seedCountRef.current
+    const isAbandoned = loginTracker.start()
+    setPasswordError(undefined)
     setSpinner(true)
     retryOnChallenge({
       cancelValue: undefined,
+      isAbandoned,
       async task(challengeId) {
         Keyboard.dismiss()
         const account = await attemptLogin(
@@ -454,13 +465,15 @@ export const LoginScene = (props: Props): React.ReactElement => {
           onPerfEvent
         )
         onPerfEvent({ name: 'passwordLoginEnd' })
-        onLogEvent('Pasword_Login')
-        await dispatch(completeLogin(account))
+        await settleLogin(account, isAbandoned, async () => {
+          onLogEvent('Pasword_Login')
+          await dispatch(completeLogin(account))
+        })
       }
     })
-      .catch(async error => {
+      .catch((error: unknown) => {
         onPerfEvent({ name: 'passwordLoginEnd', error })
-        if (seedCount !== seedCountRef.current) return
+        if (isAbandoned()) return
 
         const otpError = asMaybeOtpError(error)
         if (otpError != null) {
@@ -471,40 +484,11 @@ export const LoginScene = (props: Props): React.ReactElement => {
           return
         }
 
-        const usernameError = asMaybeUsernameError(error)
-        if (usernameError != null) {
-          setUsernameErrorMessage(lstrings.invalid_account)
-          return
-        }
-
-        const passwordError = asMaybePasswordError(error)
-        if (passwordError != null) {
-          const { wait } = passwordError
-          if (wait != null && wait >= 0.1) {
-            setPasswordErrorMessage(
-              sprintf(
-                lstrings.password_wait_1s,
-                formatNumber(wait, { maxDecimals: 1 })
-              )
-            )
-          } else {
-            setPasswordErrorMessage(lstrings.invalid_credentials)
-          }
-          return
-        }
-
-        if (asMaybeNetworkError(error) != null) {
-          setPasswordErrorMessage(lstrings.network_error_generic)
-          return
-        }
-
-        console.warn('Unknown login error: ', error)
-        setPasswordErrorMessage(
-          error instanceof Error ? error.message : undefined
-        )
+        logUnknownLoginError(error)
+        setPasswordError(getPasswordError(error))
       })
       .finally(() => {
-        if (seedCount === seedCountRef.current) setSpinner(false)
+        setSpinner(false)
       })
   })
 
@@ -528,12 +512,8 @@ export const LoginScene = (props: Props): React.ReactElement => {
 
       if (base58.parseUnsafe(recoveryKey)?.length !== 32)
         return lstrings.recovery_token_invalid
-      dispatch(launchPasswordRecovery(recoveryKey)).catch((err: unknown) => {
-        if (asMaybeNetworkError(err) != null) {
-          showError(lstrings.network_error_generic)
-          return
-        }
-        showError(err)
+      dispatch(launchPasswordRecovery(recoveryKey)).catch((error: unknown) => {
+        showLoginError(error)
       })
       return true
     }
@@ -564,7 +544,14 @@ export const LoginScene = (props: Props): React.ReactElement => {
           context={context}
         />
       ))
-      if (account != null) await dispatch(completeLogin(account))
+      if (account == null) return
+
+      setSpinner(true)
+      try {
+        await dispatch(completeLogin(account))
+      } finally {
+        setSpinner(false)
+      }
     }
   )
 
@@ -580,121 +567,104 @@ export const LoginScene = (props: Props): React.ReactElement => {
         if (result === 'qr') await handleQrModal()
         else if (result === 'recovery') await handleRecovery()
       })
-      .catch((err: unknown) => {
-        if (asMaybeNetworkError(err) != null) {
-          showError(lstrings.network_error_generic)
-          return
-        }
-        showError(err)
+      .catch((error: unknown) => {
+        showLoginError(error)
       })
   })
 
   const handlePinLogin = useHandler(
     async (userInfo: LoginUserInfo, newPin: string): Promise<void> => {
       const { loginId } = userInfo
-      const seedCount = seedCountRef.current
+      const isAbandoned = loginTracker.start()
+
+      let account: EdgeAccount
       try {
         onPerfEvent({ name: 'pinLoginBegin' })
-        const account = await context.loginWithPIN(loginId, newPin, {
+        account = await context.loginWithPIN(loginId, newPin, {
           ...accountOptions,
           useLoginId: true
         })
         onPerfEvent({ name: 'pinLoginEnd' })
-        await dispatch(completeLogin(account))
       } catch (error: unknown) {
         onPerfEvent({ name: 'pinLoginEnd', error })
+        logUnknownLoginError(error)
 
-        const passwordError = asMaybePasswordError(error)
-        const usernameError = asMaybeUsernameError(error)
-        const networkError = asMaybeNetworkError(error)
-        const message =
-          passwordError != null
-            ? lstrings.invalid_pin
-            : usernameError != null
-            ? lstrings.pin_not_enabled
-            : networkError != null
-            ? translateNetworkError(networkError, userInfo)
-            : error instanceof Error
-            ? error.message
-            : String(error)
-        const wait = passwordError?.wait ?? 0
         const settledAt = Date.now()
-        const isStale = seedCount !== seedCountRef.current
-        // A lockout is worth keeping even when its account left the scene:
-        if (!isStale || wait > 0) {
-          setNow(settledAt)
-          setPinErrors(errors => ({
-            ...errors,
-            [loginId]: {
-              message,
-              lockedUntil: wait > 0 ? settledAt + wait * 1000 : 0
-            }
-          }))
+        const info = getPinError(error, userInfo, settledAt)
+        if (shouldKeepPinError(info, isAbandoned())) {
+          dispatch({ type: 'SET_PIN_ERROR', data: { loginId, info } })
         }
-        if (isStale) return
+        setNow(settledAt)
         setPin('')
-        setBiometricBusy(false)
+        return
+      }
+
+      try {
+        await settleLogin(account, isAbandoned, async () => {
+          onLogEvent('Pin_Login')
+          await dispatch(completeLogin(account))
+        })
+      } catch (error: unknown) {
+        setPin('')
+        if (!isAbandoned()) throw error
       }
     }
   )
 
   const handleBiometricLogin = useHandler(
-    async (userInfo: EdgeUserInfo): Promise<void> => {
-      if (biometricBusy) return
-      const seedCount = seedCountRef.current
-      setBiometricBusy(true)
-
-      try {
-        const { loginId } = userInfo
-        const loginKey = await getLoginKey(
-          userInfo,
-          `Touch to login user: "${getDisplayUsername(userInfo)}"`,
-          lstrings.login_with_password
-        )
-        if (loginKey == null) return
-
-        const account = await context.loginWithKey(loginId, loginKey, {
-          ...accountOptions,
-          useLoginId: true
-        })
-        onLogEvent('Biometric_Login')
-        await dispatch(completeLogin(account))
-      } finally {
-        if (seedCount === seedCountRef.current) setBiometricBusy(false)
-      }
+    async (
+      userInfo: LoginUserInfo,
+      isAbandoned: () => boolean
+    ): Promise<void> => {
+      const { loginId } = userInfo
+      await runBiometricLogin({
+        getLoginKey: async () =>
+          await getLoginKey(
+            userInfo,
+            sprintf(lstrings.biometric_prompt_1s, getDisplayUsername(userInfo)),
+            lstrings.login_with_password
+          ),
+        isAbandoned,
+        login: async loginKey =>
+          await context.loginWithKey(loginId, loginKey, {
+            ...accountOptions,
+            useLoginId: true
+          }),
+        async onLogin(account) {
+          onLogEvent('Biometric_Login')
+          await dispatch(completeLogin(account))
+        }
+      })
     }
   )
 
   const handleBiometricId = useHandler(() => {
-    if (activeUser == null) return
-    handleBiometricLogin(activeUser).catch((err: unknown) => {
-      if (asMaybeNetworkError(err) != null) {
-        showError(lstrings.network_error_generic)
-        return
-      }
-      showError(err)
-    })
+    if (activeUser == null || isLoginInFlight) return
+    const isAbandoned = loginTracker.start()
+    setBiometricBusy(true)
+    handleBiometricLogin(activeUser, isAbandoned)
+      .catch((error: unknown) => {
+        if (!isAbandoned()) showLoginError(error)
+      })
+      .finally(() => {
+        setBiometricBusy(false)
+      })
   })
 
   const handleKeypadPress = useHandler((value: string) => {
-    // `PinKeypad` only forwards `disabled` to its backspace key, so the digits
-    // stay pressable during a lockout countdown or an in-flight attempt. Guard
-    // here as well, or each re-entry would fire another login at the server:
-    if (hasWait || isLoginInFlight) return
-    const newPin =
-      value === 'back' ? pin.slice(0, -1) : pin.concat(value).slice(0, 4)
+    const newPin = pressPinKey(pin, value, hasWait || isLoginInFlight)
+    if (newPin == null) return
     setPin(newPin)
-    setPinErrors(onlyLockouts)
-    if (newPin.length === 4 && pin.length === 3 && activeUser != null) {
-      handlePinLogin(activeUser, newPin)
-        .then(() => {
-          onLogEvent('Pin_Login')
-        })
-        .catch(showError)
+    dispatch({ type: 'CLEAR_PIN_ERRORS', data: { now: Date.now() } })
+    if (newPin.length === PIN_LENGTH && activeUser != null) {
+      handlePinLogin(activeUser, newPin).catch((error: unknown) => {
+        showLoginError(error)
+      })
     }
   })
 
   const handleBack = useHandler(() => {
+    loginTracker.abandon()
     if (onComplete != null) onComplete()
     else {
       dispatch({
@@ -748,56 +718,39 @@ export const LoginScene = (props: Props): React.ReactElement => {
     return () => clearInterval(id)
   }, [hasWait, activeUser?.loginId])
 
-  // Re-seed the scene when a new NAVIGATE to `login` arrives, even one whose
-  // params repeat the current values
-  // (the router reuses this component instance across same-name navigations, so
-  // mount-time seeding does not re-run), and keep the default flavor in sync
-  // with the resolved account until the user picks one (covers `localUsers` /
-  // biometry state resolving after mount):
+  // Focus the password field after a selection switches to the password flavor.
+  // The field only mounts with that flavor, so a handler cannot focus it:
   React.useEffect(() => {
-    const seedUser = findSeedUser(localUsers, initialLoginId, initialUsername)
+    if (flavor !== 'password' || !shouldFocusPasswordRef.current) return
+    shouldFocusPasswordRef.current = false
+    passwordInputRef.current?.focus()
+  }, [flavor])
 
-    if (lastParams.current !== route.params) {
-      lastParams.current = route.params
-      hasPickedFlavorRef.current = false
-      setActiveLoginId(seedUser?.loginId ?? initialLoginId)
-      setActiveUsername(seedUser?.username ?? initialUsername)
-      setPassword('')
-      setPin('')
-      clearErrors()
-      setSpinner(false)
-      setBiometricBusy(false)
-      setShowUsernameList(false)
-      seedCountRef.current++
-    }
-
-    if (!hasPickedFlavorRef.current) {
-      const seedPinEnabled = hasPinOrBiometric(seedUser)
-      setFlavor(!passwordOnly && seedPinEnabled ? 'pin' : 'password')
-    }
-  }, [
-    clearErrors,
-    initialLoginId,
-    initialUsername,
-    localUsers,
-    passwordOnly,
-    route.params
-  ])
-
-  // For a loginId-only navigation, `activeUsername` starts empty and the user is
-  // resolved by `activeLoginId` once `localUsers` loads. Backfill the username so
-  // the password flavor (which binds to `activeUsername`) shows it and can log in.
-  // The `activeLoginId != null` guard keeps this from clobbering a typed username
-  // (typing clears `activeLoginId`):
+  // A login can outlive the scene. Lockouts do too, but older errors do not:
   React.useEffect(() => {
-    if (
-      activeLoginId != null &&
-      activeUsername === '' &&
-      activeUser?.username != null
-    ) {
-      setActiveUsername(activeUser.username)
+    dispatch({ type: 'CLEAR_PIN_ERRORS', data: { now: Date.now() } })
+    return () => loginTracker.abandon()
+  }, [dispatch, loginTracker])
+
+  // The selected account can leave the device, or lose its PIN:
+  React.useEffect(() => {
+    if (flavor !== 'pin' || hasPinOrBiometric(activeUser)) return
+    if (activeUser == null) {
+      selectRemainingUser(localUsers)
+    } else {
+      setFlavor('password')
+      showToast(lstrings.pin_not_enabled_enter_password)
     }
-  }, [activeUser, activeLoginId, activeUsername])
+  }, [activeUser, flavor, localUsers, selectRemainingUser])
+
+  // `localUsers` and the biometry state can resolve after mount, so keep the
+  // default flavor in sync with the account until the user picks one:
+  React.useEffect(() => {
+    if (hasPickedFlavorRef.current) return
+    setFlavor(
+      getSeedFlavor(findSeedUser(localUsers, route.params), route.params)
+    )
+  }, [localUsers, route.params])
 
   // ---------------------------------------------------------------------
   // Rendering
@@ -818,7 +771,7 @@ export const LoginScene = (props: Props): React.ReactElement => {
     const usernameField = (
       <View
         onLayout={handleUsernameLayout}
-        pointerEvents={isPinFlavor ? 'none' : 'auto'}
+        pointerEvents={isPinFlavor || isLoginInFlight ? 'none' : 'auto'}
       >
         <FilledTextInput
           autoCapitalize="none"
@@ -826,7 +779,11 @@ export const LoginScene = (props: Props): React.ReactElement => {
           autoFocus={false}
           selectTextOnFocus
           clearIcon={!isPinFlavor && !hasSavedUsers}
-          error={isPinFlavor ? undefined : usernameErrorMessage}
+          error={
+            !isPinFlavor && passwordError?.field === 'username'
+              ? passwordError.message
+              : undefined
+          }
           placeholder={lstrings.username}
           returnKeyType="next"
           testID="usernameFormField"
@@ -842,6 +799,9 @@ export const LoginScene = (props: Props): React.ReactElement => {
         {isPinFlavor ? (
           <EdgeTouchableOpacity
             accessible
+            accessibilityHint={lstrings.username}
+            accessibilityLabel={usernameValue}
+            accessibilityRole="button"
             disabled={!hasMultipleUsers}
             testID="usernameDropdownButton"
             onPress={handleToggleUsernameList}
@@ -855,6 +815,11 @@ export const LoginScene = (props: Props): React.ReactElement => {
           // A single saved account has nothing to expand to, so the chevron
           // stays in place (the field keeps its shape) but is inert:
           <EdgeTouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{
+              disabled: !hasMultipleUsers,
+              expanded: showUsernameList
+            }}
             disabled={!hasMultipleUsers}
             testID="userDropdownIcon"
             style={[styles.dropdownButton, dropdownButtonPositionStyle]}
@@ -913,7 +878,11 @@ export const LoginScene = (props: Props): React.ReactElement => {
               ref={passwordInputRef}
               autoCorrect={false}
               autoFocus={false}
-              error={passwordErrorMessage}
+              error={
+                passwordError?.field === 'password'
+                  ? passwordError.message
+                  : undefined
+              }
               maxLength={100}
               placeholder={lstrings.password}
               returnKeyType="done"
@@ -931,11 +900,7 @@ export const LoginScene = (props: Props): React.ReactElement => {
               primary={{
                 label: lstrings.login_button,
                 onPress: handleSubmitPassword,
-                disabled:
-                  activeUsername.length === 0 ||
-                  password.length === 0 ||
-                  usernameErrorMessage != null ||
-                  passwordErrorMessage != null,
+                disabled: !isPasswordReady,
                 spinner
               }}
               secondary={{
@@ -953,34 +918,28 @@ export const LoginScene = (props: Props): React.ReactElement => {
   const renderBiometricImage = (): React.ReactElement | null => {
     if (activeUser == null || !activeUser.touchLoginEnabled) return null
 
-    if (biometryType === 'FaceID') {
-      return (
-        <EdgeTouchableOpacity
-          onPress={handleBiometricId}
-          disabled={biometricBusy}
-          testID="biometricLogin"
-        >
-          <SvgXml
-            xml={FaceIdXml}
-            color={theme.iconTappable}
-            width={theme.rem(3)}
-            height={theme.rem(3)}
-          />
-        </EdgeTouchableOpacity>
-      )
-    }
-    if (biometryType === 'TouchID') {
-      return (
-        <EdgeTouchableOpacity
-          onPress={handleBiometricId}
-          disabled={biometricBusy}
-          testID="biometricLogin"
-        >
-          <FingerprintIcon size={theme.rem(3)} color={theme.iconTappable} />
-        </EdgeTouchableOpacity>
-      )
-    }
-    return null
+    const icon =
+      biometryType === 'FaceID' ? (
+        <SvgXml
+          xml={FaceIdXml}
+          color={theme.iconTappable}
+          width={theme.rem(3)}
+          height={theme.rem(3)}
+        />
+      ) : biometryType === 'TouchID' ? (
+        <FingerprintIcon size={theme.rem(3)} color={theme.iconTappable} />
+      ) : null
+    if (icon == null) return null
+
+    return (
+      <EdgeTouchableOpacity
+        onPress={handleBiometricId}
+        disabled={biometricBusy}
+        testID="biometricLogin"
+      >
+        {icon}
+      </EdgeTouchableOpacity>
+    )
   }
 
   const renderBiometricImageText = (): string => {
@@ -1039,14 +998,14 @@ export const LoginScene = (props: Props): React.ReactElement => {
             <FourDigitDisplay
               error={errorMessage}
               pin={pin}
-              spinner={hasWait || pin.length === 4}
+              spinner={hasWait || pin.length === PIN_LENGTH}
             />
           )}
         </View>
         {!showKeypad ? null : (
           <EdgeAnim enter={{ type: 'fadeInDown', distance: 40 }}>
             <PinKeypad
-              disabled={hasWait || pin.length === 4}
+              disabled={hasWait || isLoginInFlight}
               onPress={handleKeypadPress}
             />
           </EdgeAnim>
@@ -1063,7 +1022,7 @@ export const LoginScene = (props: Props): React.ReactElement => {
         scrollEnabled={isScrollEnabled}
         onLayout={handleScrollViewLayout}
       >
-        <View onLayout={handleContentLayout}>
+        <View style={styles.content} onLayout={handleContentLayout}>
           <EdgeAnim
             style={styles.logoContainer}
             enter={{ type: 'fadeInUp', distance: 60 }}
@@ -1085,106 +1044,47 @@ export const LoginScene = (props: Props): React.ReactElement => {
               {renderUsername()}
             </EdgeAnim>
             {renderDropdownList()}
+            {showUsernameList ? (
+              // Catches taps on the controls below the username field, so an
+              // outside tap closes the list instead of pressing one of them:
+              <EdgeTouchableWithoutFeedback
+                accessible={false}
+                testID="usernameListBackdrop"
+                onPress={handleCloseUsernameList}
+              >
+                <View style={[styles.backdrop, mDropContainerStyle]} />
+              </EdgeTouchableWithoutFeedback>
+            ) : null}
             {flavor === 'password' ? renderPasswordBody() : renderPinBody()}
             <EdgeAnim enter={{ type: 'fadeInDown', distance: 80 }}>
-              <EdgeTouchableOpacity
-                accessible
+              <EdgeButton
+                type="tertiary"
                 disabled={isLoginInFlight}
+                label={lstrings.other_ways_to_sign_in}
+                marginRem={[1.5, 0, 0.5, 0]}
                 testID="otherWaysToSignIn"
-                style={styles.otherWaysButton}
                 onPress={handleOtherWaysToSignIn}
-              >
-                <UnscaledText style={styles.otherWaysText}>
-                  {lstrings.other_ways_to_sign_in}
-                </UnscaledText>
-              </EdgeTouchableOpacity>
+              />
             </EdgeAnim>
           </View>
+          {Platform.OS === 'android' ? (
+            // `ThemedScene` only applies the safe area on iOS:
+            <SafeAreaView edges={['bottom']} />
+          ) : null}
         </View>
       </KeyboardAwareScrollView>
     </ThemedScene>
   )
 }
 
-/** Drops every PIN error except the lockouts that have not ended yet. */
-const onlyLockouts = (
-  errors: Record<string, PinErrorInfo>
-): Record<string, PinErrorInfo> => {
-  const now = Date.now()
-  return Object.fromEntries(
-    Object.entries(errors).filter(([, info]) => info.lockedUntil > now)
-  )
-}
-
-/** PIN and biometric are one login flavor, so either one enables the pill. */
-const hasPinOrBiometric = (user: LoginUserInfo | undefined): boolean =>
-  user != null && (user.pinLoginEnabled || user.touchLoginEnabled)
-
-/** Resolve a saved account by loginId, falling back to an exact username. */
-const findUser = (
-  localUsers: LoginUserInfo[],
-  loginId: string | undefined,
-  username: string
-): LoginUserInfo | undefined => {
-  if (loginId != null) {
-    const byId = localUsers.find(user => user.loginId === loginId)
-    if (byId != null) return byId
+const showLoginError = (error: unknown): void => {
+  if (asMaybeNetworkError(error) != null) {
+    showError(lstrings.network_error_generic)
+    return
   }
-  if (username !== '') {
-    return localUsers.find(user => user.username === username)
-  }
-  return undefined
-}
-
-const findSeedUser = (
-  localUsers: LoginUserInfo[],
-  loginId: string | undefined,
-  username: string
-): LoginUserInfo | undefined => {
-  const user = findUser(localUsers, loginId, username)
-  if (user != null) return user
-
-  // A username in the route pins the account even when it is not saved locally
-  // (an OTP retry re-enters a typed username), so only an empty one may fall
-  // back:
-  if (username !== '') return undefined
-
-  // Nothing in the route identifies a user, so fall back to the most recently
-  // used account (`arrangeUsers` sorts by last login). Without this a device
-  // whose only saved account is unnamed leaves `activeUser` unset, which greys
-  // out the PIN/biometric flavor the account actually supports.
-  return localUsers[0]
-}
-
-const getDisplayUsername = (
-  userInfo?: LoginUserInfo | EdgeUserInfo
-): string => {
-  return (
-    userInfo?.username ??
-    sprintf(
-      lstrings.guest_account_id_1s,
-      userInfo?.loginId.slice(userInfo.loginId.length - 3) ?? ''
-    )
-  )
-}
-
-function translateNetworkError(
-  error: NetworkError,
-  userInfo: LoginUserInfo
-): string {
-  if (userInfo.username != null) {
-    return sprintf(
-      lstrings.network_error_generic_1s,
-      lstrings.pin_network_error_full_password
-    )
-  }
-  if (userInfo.keyLoginEnabled) {
-    return sprintf(
-      lstrings.network_error_generic_1s,
-      lstrings.pin_network_error_biometric
-    )
-  }
-  return error.message
+  // `showError` logs its argument, and an OTP error carries login tokens:
+  const otpError = asMaybeOtpError(error)
+  showError(otpError != null ? otpError.message : error)
 }
 
 const getStyles = cacheStyles((theme: Theme) => {
@@ -1197,8 +1097,11 @@ const getStyles = cacheStyles((theme: Theme) => {
   return {
     container: {
       flex: 1,
-      paddingTop: theme.rem(2),
       paddingHorizontal: theme.rem(0.5)
+    },
+    // The measured content includes this space, which decides if it scrolls:
+    content: {
+      paddingTop: theme.rem(2)
     },
     // Adds breathing room below the logo so it does not crowd the flavor
     // toggle / first input. The logo asset carries little internal bottom
@@ -1219,6 +1122,13 @@ const getStyles = cacheStyles((theme: Theme) => {
       padding: spaceAroundInputs,
       paddingTop: spaceAboveInputs
     },
+    backdrop: {
+      position: 'absolute',
+      bottom: 0,
+      left: 0,
+      right: 0,
+      zIndex: 1
+    },
     dropContainer: {
       backgroundColor: theme.modal,
       borderRadius: theme.rem(0.5),
@@ -1231,7 +1141,7 @@ const getStyles = cacheStyles((theme: Theme) => {
       right: 0,
       margin: theme.rem(1),
       marginTop: spaceAboveInputs + theme.rem(0.5),
-      zIndex: 1
+      zIndex: 2
     },
     // TODO: Integrate dropdown into FilledTextInput
     dropdownButton: {
@@ -1248,8 +1158,11 @@ const getStyles = cacheStyles((theme: Theme) => {
     iconColor: {
       color: theme.textInputIconColor
     },
+    // Dimmed with opacity, since light themes give `deactivatedText` the same
+    // color as the enabled icon:
     iconColorDisabled: {
-      color: theme.deactivatedText
+      color: theme.textInputIconColor,
+      opacity: 0.3
     },
     pinBody: {
       alignItems: 'center',
@@ -1284,15 +1197,6 @@ const getStyles = cacheStyles((theme: Theme) => {
       color: theme.dangerText,
       fontSize: theme.rem(0.75),
       textAlign: 'center'
-    },
-    otherWaysButton: {
-      alignItems: 'center',
-      marginTop: theme.rem(1.5)
-    },
-    otherWaysText: {
-      color: theme.linkText,
-      fontFamily: theme.fontFaceDefault,
-      fontSize: theme.rem(1)
     }
   }
 })

@@ -2,9 +2,12 @@
 
 ## Unreleased
 
+- added: **Breaking:** Themes passed to `LoginUiProvider` must provide `loginToggleBackground` and `loginToggleSelected`.
 - changed: Merge the password and PIN login scenes into one scene with a login-method toggle and a sign-in help sheet.
 - changed: Show either the PIN dots or the biometric toggle on the login scene, never both.
 - changed: Show the same username field on both login flavors.
+- fixed: Stop logging request URLs and headers on Android.
+- removed: **Breaking:** The unused `pinUsernameButton*` theme keys.
 
 ## 4.2.1 (2026-12-26)
 

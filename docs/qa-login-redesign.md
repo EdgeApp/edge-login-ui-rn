@@ -34,9 +34,8 @@ before the biometric toggle appears:
 - Approve a prompt: **Features > Face ID > Matching Face** (Touch ID: **Matching
   Touch**).
 - Reject a prompt: **Features > Face ID > Non-matching Face**.
-- Un-enroll to test the no-biometry path. Fully quit and relaunch the app after
-  changing enrollment: biometry type is read once at startup into
-  `state.touch.biometryType`, so a mid-session change does not take effect.
+- Un-enroll to test the no-biometry path, then relaunch the app. It reads the
+  biometry state when the login flow starts.
 - Face ID vs Touch ID changes both the icon and the label, so cover them
   separately. Pick a simulator whose device supports the one you want (Face ID on
   iPhone X and later, Touch ID on iPhone SE and iPhone 8).
@@ -55,8 +54,9 @@ before the biometric toggle appears:
 
 Build these on the sim before the pass, since most vectors need a specific one:
 
-- **No saved users**: fresh install, or log out and remove the account from the
-  list. Password flavor only.
+- **No saved users**: fresh install. Password flavor only. The account list
+  opens with two or more saved users, which means the login scene cannot forget
+  the last one.
 - **PIN only**: enable PIN login in settings, leave biometric off.
 - **Biometric only**: enable biometric login, disable PIN login.
 - **PIN and biometric**: both enabled. This is the case the mutual-exclusion rule
@@ -81,10 +81,10 @@ Build these on the sim before the pass, since most vectors need a specific one:
 
 ### 2. PIN dots and biometric toggle are mutually exclusive
 
-The rule: the biometric toggle holds the slot only while there is nothing for
-the dots to report. A typed digit, a PIN error, or a lockout countdown takes the
-slot back. A fully empty set of dots is therefore only visible when biometric
-login is unavailable.
+The rule: the biometric toggle holds the slot until a digit is typed. A fully
+empty set of dots is therefore only visible when biometric login is unavailable.
+A PIN error or lockout countdown replaces the label under the biometric icon,
+and biometric login keeps working during both.
 
 | # | Setup | Steps | Expected |
 | --- | --- | --- | --- |
@@ -92,10 +92,10 @@ login is unavailable.
 | 2.2 | PIN and biometric | Open the PIN flavor | Biometric icon and label, no dots |
 | 2.3 | PIN and biometric | Type one digit | Dots appear showing 1 of 4 filled, biometric icon and label disappear |
 | 2.4 | PIN and biometric | Type one digit, then backspace to empty | Biometric icon and label return, dots disappear |
-| 2.5 | PIN and biometric | Enter a wrong PIN | Dots stay visible with the error message under them, biometric stays hidden |
-| 2.6 | PIN and biometric | Enter enough wrong PINs to trigger the lockout | Countdown spinner holds the slot, biometric stays hidden until the wait clears |
+| 2.5 | PIN and biometric | Enter a wrong PIN | Biometric icon returns with the error message in place of its label. Typing a digit clears the error and shows the dots |
+| 2.6 | PIN and biometric | Enter enough wrong PINs to trigger the lockout | Biometric icon stays with the countdown under it, keypad digits do nothing, and biometric login still works |
 | 2.7 | Biometric only, no PIN | Open the PIN flavor | Biometric icon and label, no dots and no keypad |
-| 2.8 | Any of the above | Watch the keypad while the slot swaps | Keypad does not shift vertically |
+| 2.8 | Any of the above | Watch the keypad while the slot swaps | Keypad does not shift vertically, and the icon and dots share one center line |
 
 ### 3. Biometric login
 
@@ -108,6 +108,9 @@ login is unavailable.
 | 3.5 | Any biometric | Tap the toggle, then reject | Returns to the login scene, still usable, no duplicate prompt |
 | 3.6 | Any biometric | Tap the toggle twice quickly | Only one prompt, the second tap is ignored while busy |
 | 3.7 | Enabled in app, then un-enrolled on device | Relaunch, open the PIN flavor | No biometric toggle. Empty dots if PIN is on |
+| 3.8 | PIN and biometric | Tap the toggle, then go back before the prompt settles, and approve | The landing scene stays up and no account opens |
+| 3.9 | Biometric login enabled on the released app, iOS | Install this build over it, open login, tap the toggle, then approve | Login completes with no PIN or password first |
+| 3.10 | Biometric login enabled, iOS device | Set up Face ID again or add an alternate appearance, then tap the toggle and approve | Login completes, the same as in the released app |
 
 ### 4. PIN login
 
@@ -118,6 +121,11 @@ login is unavailable.
 | 4.3 | PIN enabled | Repeat wrong PINs past the limit | Lockout message with a countdown, keypad disabled until it clears |
 | 4.4 | PIN enabled, airplane mode | Enter the correct PIN | Network error message, not an invalid-PIN message |
 | 4.5 | PIN enabled | Type digits and backspace repeatedly | Dot count tracks the entry, never goes below zero |
+| 4.6 | Two accounts, the first locked out | Switch to the second account, then back | The second account has no countdown and accepts a PIN. The first still shows the remaining time |
+| 4.7 | Locked out | Switch to the password flavor and back, or background the app for part of the wait | The countdown matches the clock and does not restart or pause |
+| 4.8 | Locked out | Go back to the landing scene, then return to login | The countdown is still running for that account |
+| 4.9 | PIN enabled, slow network | Enter the correct PIN, then go back before it finishes | The landing scene stays up and no account opens |
+| 4.10 | Locked out | Log in with the password, change the PIN in Settings, then log out | The account has no countdown and the new PIN logs in |
 
 ### 5. Password login
 
@@ -136,10 +144,18 @@ login is unavailable.
 | --- | --- | --- | --- |
 | 6.1 | 2 or more saved users | Tap the dropdown chevron | List opens, chevron flips |
 | 6.2 | 6 or more saved users | Open the list and scroll | 5 rows visible, list scrolls, bottom gradient fades out at the end |
-| 6.3 | Any | Pick a PIN-enabled user while on the password flavor | Selection applies, fields clear |
-| 6.4 | On the PIN flavor | Pick a user with no PIN or biometric | Flavor falls back to password with a toast |
+| 6.3 | On the password flavor | Pick any user with a username | Flavor stays on password, username fills in, password clears and takes focus |
+| 6.4 | On the PIN flavor | Pick a user with no PIN or biometric | Flavor falls back to password with a toast, and the password field takes focus |
 | 6.5 | Light/guest account with no username | Pick it | Jumps straight to the PIN flavor, since password login is impossible |
 | 6.6 | Any | Open the list with the keyboard up | Keyboard dismisses, list is not covered |
+| 6.7 | Exactly one saved user | Look at the chevron, then tap it | Chevron is dimmed and nothing opens |
+| 6.8 | List open | Tap the area below the username field | List closes, and the control under the tap does not fire |
+| 6.9 | 2 or more saved users | Tap a row's delete icon, then cancel | Account stays, list stays open |
+| 6.10 | On the PIN flavor, 2 or more saved users | Forget the selected user | Selection moves to the next user with PIN or biometric. With none left, the scene falls back to password |
+| 6.11 | Saved user with a PIN | Clear the username field, then tap the PIN pill | PIN flavor opens on the most recent user that has a PIN or biometric |
+| 6.12 | Password login in progress | Tap the username field, chevron and pills | Nothing changes until the login settles |
+| 6.13 | One guest account and one account with a username | Forget the account with a username | The guest is selected in the PIN flavor |
+| 6.14 | A guest account saved, none with a username | Open the password-only route without naming an account | The username field is blank |
 
 ### 7. Login help modal
 
@@ -155,13 +171,15 @@ login is unavailable.
 
 | # | Vector | Expected |
 | --- | --- | --- |
-| 8.1 | Light and dark theme | Icons, dots, pills and card rows all follow the theme, nothing invisible |
+| 8.1 | Light and dark theme | Icons, dots, pills and card rows all follow the theme, nothing invisible. The disabled chevron and PIN pill look dimmed in both |
 | 8.2 | Largest and smallest OS font size | No clipping. The PIN dots and pill labels do not scale with the OS font size by design |
 | 8.3 | Small device (iPhone SE) | Scene scrolls, keypad reachable, nothing cut off |
 | 8.4 | Landscape, tablet | Layout holds |
-| 8.5 | Background and foreground mid-entry | Entered PIN clears, no crash, no stuck spinner |
+| 8.5 | Background and foreground mid-entry | Typed digits stay, no crash, no stuck spinner |
 | 8.6 | Rapid flavor toggling while a login is in flight | No duplicate login, no stuck spinner |
-| 8.7 | Both platforms | Run at least sections 2 and 3 on iOS and on Android, since the biometric label and glyph differ |
+| 8.7 | Security alert opened for a second account while the login scene is up | Scene switches to that account with empty fields and no error from the first one |
+| 8.8 | Android with gesture or button navigation | "Other ways to sign in" can scroll clear of the system navigation bar |
+| 8.9 | Both platforms | Run at least sections 2 and 3 on iOS and on Android, since the biometric label and glyph differ |
 
 ## Known non-issues
 

@@ -26,18 +26,21 @@ export function PinKeypad(props: Props): JSX.Element {
         <View style={styles.keypadRow}>
           <View style={styles.keypadBox}>
             <PinButton
+              disabled={disabled}
               label={lstrings.keypad_one}
               onPress={() => onPress('1')}
             />
           </View>
           <View style={styles.keypadBox}>
             <PinButton
+              disabled={disabled}
               label={lstrings.keypad_two}
               onPress={() => onPress('2')}
             />
           </View>
           <View style={styles.keypadBox}>
             <PinButton
+              disabled={disabled}
               label={lstrings.keypad_three}
               onPress={() => onPress('3')}
             />
@@ -46,18 +49,21 @@ export function PinKeypad(props: Props): JSX.Element {
         <View style={styles.keypadRow}>
           <View style={styles.keypadBox}>
             <PinButton
+              disabled={disabled}
               label={lstrings.keypad_four}
               onPress={() => onPress('4')}
             />
           </View>
           <View style={styles.keypadBox}>
             <PinButton
+              disabled={disabled}
               label={lstrings.keypad_five}
               onPress={() => onPress('5')}
             />
           </View>
           <View style={styles.keypadBox}>
             <PinButton
+              disabled={disabled}
               label={lstrings.keypad_six}
               onPress={() => onPress('6')}
             />
@@ -66,18 +72,21 @@ export function PinKeypad(props: Props): JSX.Element {
         <View style={styles.keypadRow}>
           <View style={styles.keypadBox}>
             <PinButton
+              disabled={disabled}
               label={lstrings.keypad_seven}
               onPress={() => onPress('7')}
             />
           </View>
           <View style={styles.keypadBox}>
             <PinButton
+              disabled={disabled}
               label={lstrings.keypad_eight}
               onPress={() => onPress('8')}
             />
           </View>
           <View style={styles.keypadBox}>
             <PinButton
+              disabled={disabled}
               label={lstrings.keypad_nine}
               onPress={() => onPress('9')}
             />
@@ -87,6 +96,7 @@ export function PinKeypad(props: Props): JSX.Element {
           <View style={styles.keypadColumnBlank} />
           <View style={styles.keypadBox}>
             <PinButton
+              disabled={disabled}
               label={lstrings.keypad_zero}
               onPress={() => onPress('0')}
             />
