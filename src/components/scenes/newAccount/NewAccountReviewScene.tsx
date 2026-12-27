@@ -34,7 +34,7 @@ interface Props {
   password?: string
   pin?: string
   username?: string
-  onNext: () => void
+  onNext: () => void | Promise<void>
 }
 const AccountReviewComponent = (props: Props) => {
   const { username, password, pin, onNext } = props
@@ -98,9 +98,9 @@ export const NewAccountReviewScene = (
   const { onLogEvent = () => {} } = useImports()
   const dispatch = useDispatch()
 
-  const handleNext = useHandler(() => {
+  const handleNext = useHandler(async () => {
     onLogEvent(`Signup_Review_Done`)
-    dispatch(completeLogin(account))
+    await dispatch(completeLogin(account))
   })
 
   return <AccountReviewComponent {...route.params} onNext={handleNext} />

@@ -3,7 +3,10 @@ import * as React from 'react'
 import { Keyboard, ScrollView } from 'react-native'
 import { cacheStyles } from 'react-native-patina'
 
-import { completeLogin, submitLogin } from '../../actions/LoginCompleteActions'
+import {
+  completeNewLogin,
+  submitLogin
+} from '../../actions/LoginCompleteActions'
 import { maybeRouteComplete } from '../../actions/LoginInitActions'
 import { lstrings } from '../../common/locales/strings'
 import { useCreateAccountHandler } from '../../hooks/useCreateAccount'
@@ -240,7 +243,7 @@ export const NewAccountPinScene = (props: SceneProps<'newAccountPin'>) => {
           pin: newPin,
           username
         })
-        if (account != null) dispatch(completeLogin(account))
+        if (account != null) await dispatch(completeNewLogin(account))
       } catch (error: unknown) {
         showError(error)
         errorText = String(error)

@@ -467,7 +467,7 @@ export const LoginScene = (props: Props): React.ReactElement => {
         onPerfEvent({ name: 'passwordLoginEnd' })
         await settleLogin(account, isAbandoned, async () => {
           onLogEvent('Pasword_Login')
-          await dispatch(completeLogin(account))
+          await dispatch(completeLogin(account, isAbandoned))
         })
       }
     })
@@ -546,9 +546,10 @@ export const LoginScene = (props: Props): React.ReactElement => {
       ))
       if (account == null) return
 
+      const isAbandoned = loginTracker.start()
       setSpinner(true)
       try {
-        await dispatch(completeLogin(account))
+        await dispatch(completeLogin(account, isAbandoned))
       } finally {
         setSpinner(false)
       }
@@ -602,7 +603,7 @@ export const LoginScene = (props: Props): React.ReactElement => {
       try {
         await settleLogin(account, isAbandoned, async () => {
           onLogEvent('Pin_Login')
-          await dispatch(completeLogin(account))
+          await dispatch(completeLogin(account, isAbandoned))
         })
       } catch (error: unknown) {
         setPin('')
@@ -632,7 +633,7 @@ export const LoginScene = (props: Props): React.ReactElement => {
           }),
         async onLogin(account) {
           onLogEvent('Biometric_Login')
-          await dispatch(completeLogin(account))
+          await dispatch(completeLogin(account, isAbandoned))
         }
       })
     }
