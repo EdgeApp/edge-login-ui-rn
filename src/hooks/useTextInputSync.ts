@@ -15,12 +15,12 @@ import {
 // would be undefined and crash the host app as it starts:
 import codegenNativeCommands from 'react-native/Libraries/Utilities/codegenNativeCommands'
 import {
-  ReduceMotion,
   SharedValue,
   useSharedValue,
   withTiming
 } from 'react-native-reanimated'
 
+import { getTextInputTiming } from '../components/themed/textInputMotion'
 import { useHandler } from './useHandler'
 
 /** React Native exports this type from version 0.80 on. */
@@ -198,10 +198,7 @@ function useTextProgress(
     const hasText = text !== ''
     if (hasText === hadText.current) return
     hadText.current = hasText
-    // The fields turn it into fades under Reduce Motion, so it always runs:
-    textProgress.value = withTiming(hasText ? 1 : 0, {
-      reduceMotion: ReduceMotion.Never
-    })
+    textProgress.value = withTiming(hasText ? 1 : 0, getTextInputTiming())
   })
   return [textProgress, followText]
 }

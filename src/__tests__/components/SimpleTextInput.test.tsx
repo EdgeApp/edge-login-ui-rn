@@ -11,18 +11,11 @@ import {
   SimpleTextInputRef
 } from '../../components/themed/SimpleTextInput'
 
-let mockReducedMotion = false
-jest.mock('react-native-reanimated', () => ({
-  ...jest.requireActual<object>('react-native-reanimated'),
-  __esModule: true,
-  useReducedMotion: () => mockReducedMotion
-}))
 const { ReducedMotionManager } = jest.requireActual<{
   ReducedMotionManager: { setEnabled: (enabled: boolean) => void }
 }>('react-native-reanimated/lib/module/ReducedMotion')
-/** Both what the field asks for, and what Reanimated follows by itself. */
+/** The system's Reduce Motion, as Reanimated follows it. */
 const setReducedMotion = (enabled: boolean): void => {
-  mockReducedMotion = enabled
   ReducedMotionManager.setEnabled(enabled)
 }
 
@@ -101,7 +94,7 @@ interface Frame {
   search: Part
   clear: Part
   placeholder: number
-  text: number
+  text: string
 }
 const partOf = (instance: Instance): Part => {
   const { opacity, width } = styleOf(instance)
@@ -111,7 +104,7 @@ const frame = (): Frame => ({
   search: partOf(sideOf(screen.getByTestId('searchIcon'))),
   clear: partOf(sideOf(clearGlyph())),
   placeholder: styleOf(screen.getByText('Label')).opacity,
-  text: styleOf(input()).opacity
+  text: styleOf(input()).color
 })
 const frames = (ms: number = 900): Frame[] => {
   const out = [frame()]
@@ -254,24 +247,21 @@ describe('SimpleTextInput', () => {
 
   it('moves the icons when a text comes or goes without the focus', () => {
     render(<Screen />)
-    expect(frame()).toEqual({
-      search: { size: REM, opacity: 1 },
+    expect(frame()).toMatchObject({
+      search: { size: REM },
       clear: { size: 0, opacity: 0 },
-      placeholder: 1,
-      text: 1
+      placeholder: 1
     })
     screen.rerender(<Screen text="set" />)
     const coming = frames()
     expect(new Set(sizes(coming, 'search')).size).toBeGreaterThan(10)
-    for (const { clear, search, text } of coming) {
+    for (const { clear, search } of coming) {
       expect(clear.size).toBeCloseTo(REM - search.size)
-      expect(text).toBe(1)
     }
-    expect(last(coming)).toEqual({
+    expect(last(coming)).toMatchObject({
       search: { size: 0, opacity: 0 },
-      clear: { size: REM, opacity: 1 },
-      placeholder: 0,
-      text: 1
+      clear: { size: REM },
+      placeholder: 0
     })
 
     press('field.clearIcon')
@@ -312,61 +302,33 @@ describe('SimpleTextInput', () => {
     })
   })
 
-  describe('under Reduce Motion', () => {
-    beforeEach(() => {
-      setReducedMotion(true)
-    })
-
-    /** What changed its place between two frames was hidden in both. */
-    const expectNoVisibleMove = (all: Frame[]): void => {
-      for (let i = 1; i < all.length; ++i) {
-        const [before, after] = [all[i - 1], all[i]]
-        for (const part of ['search', 'clear'] as const) {
-          expect([0, REM]).toContain(after[part].size)
-          if (before[part].size === after[part].size) continue
-          for (const now of [before, after]) {
-            expect(now[part].opacity).toBe(0)
-            expect([now.text, now.placeholder]).toEqual([0, 0])
-          }
-        }
-      }
-      expect(last(all).text).toBe(1)
+  it('moves the same under Reduce Motion', () => {
+    const film = (reducedMotion: boolean): Frame[] => {
+      setReducedMotion(reducedMotion)
+      render(<Screen />)
+      const steps: Array<() => void> = [
+        focus,
+        blur,
+        () => screen.rerender(<Screen text="set" />),
+        focus,
+        () => press('field.clearIcon'),
+        blur,
+        () => screen.rerender(<Screen disabled />)
+      ]
+      const all = steps.flatMap(step => {
+        step()
+        return frames()
+      })
+      screen.unmount()
+      return all
     }
-    const steps = (all: Frame[]): number => new Set(sizes(all, 'clear')).size
-
-    it.each(['', 'abc'])('focus and blur, with the text "%s"', text => {
-      render(<Screen text={text} />)
-      for (const act of [focus, blur]) {
-        act()
-        const all = frames()
-        expectNoVisibleMove(all)
-        expect(steps(all)).toBe(text === '' ? 2 : 1)
-      }
-    })
-
-    it('a text set and cleared', () => {
-      render(<Screen />)
-      screen.rerender(<Screen text="set" />)
-      const coming = frames()
-      expectNoVisibleMove(coming)
-      expect(steps(coming)).toBe(2)
-      press('field.clearIcon')
-      const going = frames()
-      expectNoVisibleMove(going)
-      expect(steps(going)).toBe(2)
-    })
-
-    it('typing in a focused field, whose letters never fade', () => {
-      render(<Screen />)
-      focus()
-      frames()
-      for (const text of ['a', 'ab', '', 'b']) {
-        fireEvent.changeText(input(), text)
-        for (const frame of frames(320)) {
-          expect(frame.text).toBe(1)
-          expect(frame.clear).toEqual({ opacity: 1, size: REM })
-        }
-      }
-    })
+    const reduced = film(true)
+    const between = (read: (frame: Frame) => unknown): number =>
+      new Set(reduced.map(read)).size
+    expect(between(frame => frame.search.size)).toBeGreaterThan(10)
+    expect(between(frame => frame.clear.size)).toBeGreaterThan(10)
+    expect(between(frame => frame.placeholder)).toBeGreaterThan(10)
+    expect(between(frame => frame.text)).toBeGreaterThan(10)
+    expect(reduced).toEqual(film(false))
   })
 })

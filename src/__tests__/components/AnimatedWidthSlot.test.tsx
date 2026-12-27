@@ -2,45 +2,25 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import * as React from 'react'
 import { Text } from 'react-native'
-import Animated, {
-  getAnimatedStyle,
-  SharedValue,
-  useSharedValue
-} from 'react-native-reanimated'
+import Animated, { getAnimatedStyle } from 'react-native-reanimated'
 
 import { AnimatedWidthSlot } from '../../components/common/AnimatedWidthSlot'
-import { EXIT_ANIMATION_DURATION_MS } from '../../components/common/EdgeAnim'
 
-let mockReducedMotion = false
-jest.mock('react-native-reanimated', () => ({
-  ...jest.requireActual<object>('react-native-reanimated'),
-  __esModule: true,
-  useReducedMotion: () => mockReducedMotion
-}))
 const { ReducedMotionManager } = jest.requireActual<{
   ReducedMotionManager: { setEnabled: (enabled: boolean) => void }
 }>('react-native-reanimated/lib/module/ReducedMotion')
-/** Both what the slot asks for, and what Reanimated follows by itself. */
+/** The system's Reduce Motion, as Reanimated follows it. */
 const setReducedMotion = (enabled: boolean): void => {
-  mockReducedMotion = enabled
   ReducedMotionManager.setEnabled(enabled)
 }
 
 const WIDTH = 60
-let neighbor: SharedValue<number>
 
-const Row = (props: { visible: boolean; alone?: boolean }): JSX.Element => {
-  const { alone = false, visible } = props
-  neighbor = useSharedValue(1)
-  return (
-    <AnimatedWidthSlot
-      neighborOpacity={alone ? undefined : neighbor}
-      visible={visible}
-    >
-      <Text>child</Text>
-    </AnimatedWidthSlot>
-  )
-}
+const Row = (props: { visible: boolean }): JSX.Element => (
+  <AnimatedWidthSlot visible={props.visible}>
+    <Text>child</Text>
+  </AnimatedWidthSlot>
+)
 
 /** Lays the child out, which Jest does not do. */
 const measure = (): void => {
@@ -49,8 +29,8 @@ const measure = (): void => {
     .find(view => view.props.onLayout != null)
   fireEvent(child!, 'layout', { nativeEvent: { layout: { width: WIDTH } } })
 }
-const show = (visible: boolean, alone?: boolean): void => {
-  screen.rerender(<Row visible={visible} alone={alone} />)
+const show = (visible: boolean): void => {
+  screen.rerender(<Row visible={visible} />)
   if (visible) measure()
 }
 const width = (): unknown =>
@@ -67,13 +47,11 @@ const childOpacity = (): number | undefined =>
 
 interface Frame {
   width: unknown
-  opacity: number
   child?: number
 }
 const frames = (ms: number): Frame[] => {
   const frame = (): Frame => ({
     width: width(),
-    opacity: neighbor.value,
     child: childOpacity()
   })
   const out = [frame()]
@@ -124,7 +102,6 @@ describe('AnimatedWidthSlot', () => {
     const moving = (all: Frame[], end: number): number =>
       all.findIndex(frame => frame.width === end)
     expect(moving(closing, 0)).toBeLessThan(moving(opening, WIDTH))
-    for (const { opacity } of [...opening, ...closing]) expect(opacity).toBe(1)
   })
 
   it('is open from the first frame when it mounts that way', () => {
@@ -152,89 +129,28 @@ describe('AnimatedWidthSlot', () => {
     expect(width()).toBe(0)
   })
 
-  describe('under Reduce Motion', () => {
-    beforeEach(() => {
-      setReducedMotion(true)
-    })
-
-    it('opens in one step, and closes in one after the child has faded', () => {
-      render(<Row visible={false} alone />)
-      show(true, true)
-      const opening = frames(300)
-      expect(widths(opening)).toEqual([0, WIDTH])
-      expect(opening[5].child).toBeGreaterThan(0)
-      show(false, true)
-      const closing = frames(500)
-      expect(widths(closing)).toEqual([WIDTH, 0])
-      const step = closing.findIndex(frame => frame.width === 0)
-      expect(step * 16).toBeGreaterThanOrEqual(EXIT_ANIMATION_DURATION_MS)
-    })
-
-    /** The width changed only while the neighbour was out of sight. */
-    const expectUnseenSteps = (all: Frame[]): void => {
-      for (let i = 1; i < all.length; ++i) {
-        if (all[i].width === all[i - 1].width) continue
-        // At most the first moment of its way back:
-        expect(all[i].opacity).toBeLessThan(0.01)
-      }
-    }
-
-    it('steps only while the neighbour is faded out', () => {
-      render(<Row visible={false} />)
-      for (const [visible, from, to] of [
-        [true, 0, WIDTH],
-        [false, WIDTH, 0]
-      ] as const) {
-        show(visible)
-        const all = frames(700)
-        expect(widths(all)).toEqual([from, to])
-        expectUnseenSteps(all)
-        expect(all[all.length - 1].opacity).toBe(1)
-      }
-    })
-
-    it('waits with the child until the neighbour is faded out', () => {
-      render(<Row visible={false} />)
-      show(true)
-      const opening = frames(700)
-      const step = opening.findIndex(frame => frame.width === WIDTH)
-      const seen = opening.findIndex(frame => (frame.child ?? 0) > 0.01)
-      expect(seen).toBeGreaterThanOrEqual(step)
-      expect(childOpacity()).toBe(1)
-    })
-
-    it.each([false, true])(
-      'keeps the child unseen until a late measurement, alone %s',
-      alone => {
-        render(<Row visible={false} alone={alone} />)
-        screen.rerender(<Row visible alone={alone} />)
-        // A busy screen can take this long to lay the child out:
-        for (const { child, width } of frames(400)) {
-          expect(width).toBe(0)
-          expect(child).toBe(0)
-        }
-        measure()
-        const opening = frames(700)
-        const step = opening.findIndex(frame => frame.width === WIDTH)
-        expect(opening[step].child).toBeLessThan(0.2)
-        expect(childOpacity()).toBe(1)
-      }
-    )
-
-    it.each([48, 160, 240, 400])('is turned back after %d ms', ms => {
+  it('moves the same under Reduce Motion', () => {
+    const film = (reducedMotion: boolean): Frame[] => {
+      setReducedMotion(reducedMotion)
       render(<Row visible={false} />)
       const all: Frame[] = []
-      for (const visible of [true, false, true, false]) {
+      // To the end both ways, then turned back midway:
+      for (const [visible, ms] of [
+        [true, 500],
+        [false, 500],
+        [true, 96],
+        [false, 48],
+        [true, 500]
+      ] as const) {
         show(visible)
         all.push(...frames(ms))
       }
-      all.push(...frames(700))
-      expectUnseenSteps(all)
-      for (let i = 1; i < all.length; ++i) {
-        // From the present value, never a jump:
-        expect(Math.abs(all[i].opacity - all[i - 1].opacity)).toBeLessThan(0.2)
-      }
-      expect(all[all.length - 1]).toEqual({ width: 0, opacity: 1 })
-    })
+      screen.unmount()
+      return all
+    }
+    const reduced = film(true)
+    expect(widths(reduced).length).toBeGreaterThan(20)
+    expect(new Set(reduced.map(frame => frame.child)).size).toBeGreaterThan(10)
+    expect(reduced).toEqual(film(false))
   })
 })
