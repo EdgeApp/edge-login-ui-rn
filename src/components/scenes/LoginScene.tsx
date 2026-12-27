@@ -81,7 +81,8 @@ interface Props extends SceneProps<'login'> {
 
 interface PinErrorInfo {
   message: string
-  wait: number
+  /** Epoch milliseconds when the lockout ends, or 0 when there is none. */
+  lockedUntil: number
 }
 
 export const LoginScene = (props: Props): React.ReactElement => {
@@ -141,9 +142,12 @@ export const LoginScene = (props: Props): React.ReactElement => {
   const [usernameErrorMessage, setUsernameErrorMessage] = React.useState<
     string | undefined
   >(undefined)
-  const [pinErrorInfo, setPinErrorInfo] = React.useState<
-    PinErrorInfo | undefined
-  >(undefined)
+  // A lockout belongs to one account and outlives a change of flavor or account,
+  // so PIN errors are stored by loginId:
+  const [pinErrors, setPinErrors] = React.useState<
+    Record<string, PinErrorInfo>
+  >({})
+  const [now, setNow] = React.useState(Date.now)
   const [spinner, setSpinner] = React.useState(false)
   const [biometricBusy, setBiometricBusy] = React.useState(false)
   const [showUsernameList, setShowUsernameList] = React.useState(false)
@@ -154,6 +158,9 @@ export const LoginScene = (props: Props): React.ReactElement => {
   const [contentHeight, setContentHeight] = React.useState(0)
 
   const passwordInputRef = React.useRef<FilledTextInputRef>(null)
+  // Goes up each time the route replaces the account on the scene. A login that
+  // started before that must not write its outcome over the new account:
+  const seedCountRef = React.useRef(0)
   // Each NAVIGATE stores a fresh params object, so identity detects a repeat
   // navigation even when its values match the ones already seeded (a security
   // alert picking the startup account after the user switched away):
@@ -178,7 +185,14 @@ export const LoginScene = (props: Props): React.ReactElement => {
   // is an ordinary entry point, not a re-auth boundary. Gating `pinEnabled` on
   // it would strand guest accounts, which have no username or password to type.
   const pinEnabled = hasPinOrBiometric(activeUser)
-  const hasWait = pinErrorInfo != null && pinErrorInfo.wait > 0
+
+  const pinErrorInfo =
+    activeUser != null ? pinErrors[activeUser.loginId] : undefined
+  const waitSeconds =
+    pinErrorInfo != null
+      ? Math.max(0, Math.ceil((pinErrorInfo.lockedUntil - now) / 1000))
+      : 0
+  const hasWait = waitSeconds > 0
 
   // A login captures its credentials when it starts, so switching flavor or
   // account mid-request would finish the login for an account the UI no longer
@@ -247,6 +261,20 @@ export const LoginScene = (props: Props): React.ReactElement => {
   // Handlers
   // ---------------------------------------------------------------------
 
+  const clearErrors = useHandler(() => {
+    setPinErrors(onlyLockouts)
+    setPasswordErrorMessage(undefined)
+    setUsernameErrorMessage(undefined)
+  })
+
+  const selectUser = useHandler((userInfo: LoginUserInfo | undefined) => {
+    setActiveLoginId(userInfo?.loginId)
+    setActiveUsername(userInfo?.username ?? '')
+    setPassword('')
+    setPin('')
+    clearErrors()
+  })
+
   const handleScrollViewLayout = useHandler((event: LayoutChangeEvent) => {
     const { height } = event.nativeEvent.layout
     setScrollViewHeight(height)
@@ -282,9 +310,7 @@ export const LoginScene = (props: Props): React.ReactElement => {
     hasPickedFlavorRef.current = true
     setShowUsernameList(false)
     setFlavor('password')
-    // A lockout countdown belongs to the account, not the flavor, so keep it
-    // running; toggling back to PIN must not unlock the keypad early:
-    if (!hasWait) setPinErrorInfo(undefined)
+    clearErrors()
   })
 
   const handleSelectPin = useHandler(() => {
@@ -297,20 +323,14 @@ export const LoginScene = (props: Props): React.ReactElement => {
     setShowUsernameList(false)
     setFlavor('pin')
     setPin('')
-    setPasswordErrorMessage(undefined)
+    clearErrors()
   })
 
   const handleSelectUser = useHandler((userInfo: LoginUserInfo) => {
     if (isLoginInFlight) return
     hasPickedFlavorRef.current = true
     setShowUsernameList(false)
-    setActiveLoginId(userInfo.loginId)
-    setActiveUsername(userInfo.username ?? '')
-    setPassword('')
-    setPin('')
-    setPinErrorInfo(undefined)
-    setPasswordErrorMessage(undefined)
-    setUsernameErrorMessage(undefined)
+    selectUser(userInfo)
 
     const nextPinEnabled = hasPinOrBiometric(userInfo)
     if (nextPinEnabled && userInfo.username == null) {
@@ -374,13 +394,7 @@ export const LoginScene = (props: Props): React.ReactElement => {
           // from the now-stale `initialLoginId`/`initialUsername`) does not
           // override it and force the password flavor on a PIN-capable account:
           hasPickedFlavorRef.current = true
-          setActiveLoginId(nextUser?.loginId)
-          setActiveUsername(nextUser?.username ?? '')
-          setPassword('')
-          setPin('')
-          setPinErrorInfo(undefined)
-          setPasswordErrorMessage(undefined)
-          setUsernameErrorMessage(undefined)
+          selectUser(nextUser)
           const nextPinEnabled = hasPinOrBiometric(nextUser)
           if (nextPinEnabled && nextUser?.username == null) {
             // A remaining guest has no username to type a password for, so
@@ -424,6 +438,7 @@ export const LoginScene = (props: Props): React.ReactElement => {
       password
     }
 
+    const seedCount = seedCountRef.current
     setSpinner(true)
     retryOnChallenge({
       cancelValue: undefined,
@@ -445,6 +460,7 @@ export const LoginScene = (props: Props): React.ReactElement => {
     })
       .catch(async error => {
         onPerfEvent({ name: 'passwordLoginEnd', error })
+        if (seedCount !== seedCountRef.current) return
 
         const otpError = asMaybeOtpError(error)
         if (otpError != null) {
@@ -487,7 +503,9 @@ export const LoginScene = (props: Props): React.ReactElement => {
           error instanceof Error ? error.message : undefined
         )
       })
-      .finally(() => setSpinner(false))
+      .finally(() => {
+        if (seedCount === seedCountRef.current) setSpinner(false)
+      })
   })
 
   const handleCreateAccount = useHandler(() => {
@@ -573,8 +591,9 @@ export const LoginScene = (props: Props): React.ReactElement => {
 
   const handlePinLogin = useHandler(
     async (userInfo: LoginUserInfo, newPin: string): Promise<void> => {
+      const { loginId } = userInfo
+      const seedCount = seedCountRef.current
       try {
-        const { loginId } = userInfo
         onPerfEvent({ name: 'pinLoginBegin' })
         const account = await context.loginWithPIN(loginId, newPin, {
           ...accountOptions,
@@ -588,19 +607,31 @@ export const LoginScene = (props: Props): React.ReactElement => {
         const passwordError = asMaybePasswordError(error)
         const usernameError = asMaybeUsernameError(error)
         const networkError = asMaybeNetworkError(error)
-        setPinErrorInfo({
-          message:
-            passwordError != null
-              ? lstrings.invalid_pin
-              : usernameError != null
-              ? lstrings.pin_not_enabled
-              : networkError != null
-              ? translateNetworkError(networkError, userInfo)
-              : error instanceof Error
-              ? error.message
-              : String(error),
-          wait: Math.ceil(passwordError?.wait ?? 0)
-        })
+        const message =
+          passwordError != null
+            ? lstrings.invalid_pin
+            : usernameError != null
+            ? lstrings.pin_not_enabled
+            : networkError != null
+            ? translateNetworkError(networkError, userInfo)
+            : error instanceof Error
+            ? error.message
+            : String(error)
+        const wait = passwordError?.wait ?? 0
+        const settledAt = Date.now()
+        const isStale = seedCount !== seedCountRef.current
+        // A lockout is worth keeping even when its account left the scene:
+        if (!isStale || wait > 0) {
+          setNow(settledAt)
+          setPinErrors(errors => ({
+            ...errors,
+            [loginId]: {
+              message,
+              lockedUntil: wait > 0 ? settledAt + wait * 1000 : 0
+            }
+          }))
+        }
+        if (isStale) return
         setPin('')
         setBiometricBusy(false)
       }
@@ -610,6 +641,7 @@ export const LoginScene = (props: Props): React.ReactElement => {
   const handleBiometricLogin = useHandler(
     async (userInfo: EdgeUserInfo): Promise<void> => {
       if (biometricBusy) return
+      const seedCount = seedCountRef.current
       setBiometricBusy(true)
 
       try {
@@ -628,7 +660,7 @@ export const LoginScene = (props: Props): React.ReactElement => {
         onLogEvent('Biometric_Login')
         await dispatch(completeLogin(account))
       } finally {
-        setBiometricBusy(false)
+        if (seedCount === seedCountRef.current) setBiometricBusy(false)
       }
     }
   )
@@ -652,7 +684,7 @@ export const LoginScene = (props: Props): React.ReactElement => {
     const newPin =
       value === 'back' ? pin.slice(0, -1) : pin.concat(value).slice(0, 4)
     setPin(newPin)
-    setPinErrorInfo(undefined)
+    setPinErrors(onlyLockouts)
     if (newPin.length === 4 && pin.length === 3 && activeUser != null) {
       handlePinLogin(activeUser, newPin)
         .then(() => {
@@ -707,16 +739,14 @@ export const LoginScene = (props: Props): React.ReactElement => {
     }
   }, [contentHeight, scrollViewHeight])
 
-  // Countdown timer for the PIN lockout:
+  // Re-render each second while a PIN lockout counts down:
   React.useEffect(() => {
-    if (pinErrorInfo == null || pinErrorInfo.wait <= 0) return
+    if (!hasWait) return
 
-    const id = setTimeout(() => {
-      setPinErrorInfo({ ...pinErrorInfo, wait: pinErrorInfo.wait - 1 })
-    }, 1000)
-
-    return () => clearTimeout(id)
-  }, [pinErrorInfo])
+    setNow(Date.now())
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [hasWait, activeUser?.loginId])
 
   // Re-seed the scene when a new NAVIGATE to `login` arrives, even one whose
   // params repeat the current values
@@ -734,17 +764,25 @@ export const LoginScene = (props: Props): React.ReactElement => {
       setActiveUsername(seedUser?.username ?? initialUsername)
       setPassword('')
       setPin('')
-      setPinErrorInfo(undefined)
-      setPasswordErrorMessage(undefined)
-      setUsernameErrorMessage(undefined)
+      clearErrors()
+      setSpinner(false)
+      setBiometricBusy(false)
       setShowUsernameList(false)
+      seedCountRef.current++
     }
 
     if (!hasPickedFlavorRef.current) {
       const seedPinEnabled = hasPinOrBiometric(seedUser)
       setFlavor(!passwordOnly && seedPinEnabled ? 'pin' : 'password')
     }
-  }, [route.params, initialLoginId, initialUsername, passwordOnly, localUsers])
+  }, [
+    clearErrors,
+    initialLoginId,
+    initialUsername,
+    localUsers,
+    passwordOnly,
+    route.params
+  ])
 
   // For a loginId-only navigation, `activeUsername` starts empty and the user is
   // resolved by `activeLoginId` once `localUsers` loads. Backfill the username so
@@ -959,9 +997,8 @@ export const LoginScene = (props: Props): React.ReactElement => {
     let errorMessage = ''
     if (pinErrorInfo != null) {
       errorMessage = pinErrorInfo.message
-      if (pinErrorInfo.wait > 0) {
-        errorMessage +=
-          ': ' + sprintf(lstrings.account_locked_for, pinErrorInfo.wait)
+      if (hasWait) {
+        errorMessage += ': ' + sprintf(lstrings.account_locked_for, waitSeconds)
       }
     }
 
@@ -1066,6 +1103,16 @@ export const LoginScene = (props: Props): React.ReactElement => {
         </View>
       </KeyboardAwareScrollView>
     </ThemedScene>
+  )
+}
+
+/** Drops every PIN error except the lockouts that have not ended yet. */
+const onlyLockouts = (
+  errors: Record<string, PinErrorInfo>
+): Record<string, PinErrorInfo> => {
+  const now = Date.now()
+  return Object.fromEntries(
+    Object.entries(errors).filter(([, info]) => info.lockedUntil > now)
   )
 }
 
