@@ -46,7 +46,7 @@ export class ReduxStore extends React.Component<Props> {
   componentDidUpdate(prev: Props) {
     const { recoveryKey } = this.props.imports
     if (recoveryKey && recoveryKey !== prev.imports.recoveryKey) {
-      this.store.dispatch(launchPasswordRecovery(recoveryKey))
+      this.store.dispatch(launchPasswordRecovery(recoveryKey)).catch(showError)
     }
   }
 

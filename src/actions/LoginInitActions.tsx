@@ -2,7 +2,7 @@ import { EdgeLoginMessage } from 'edge-core-js'
 import * as React from 'react'
 
 import { SecurityAlertsModal } from '../components/modals/SecurityAlertsModal'
-import { Airship } from '../components/services/AirshipInstance'
+import { Airship, showError } from '../components/services/AirshipInstance'
 import { scene as sceneReducer } from '../reducers/SceneReducer'
 import { Action, Dispatch, GetState, Imports } from '../types/ReduxTypes'
 import { launchPasswordRecovery } from './LoginAction'
@@ -33,7 +33,7 @@ export const initializeLogin = () => async (
     (imports.initialRoute == null || imports.initialRoute === 'login') &&
     recoveryKey
   ) {
-    dispatch(launchPasswordRecovery(recoveryKey))
+    dispatch(launchPasswordRecovery(recoveryKey)).catch(showError)
   }
 }
 

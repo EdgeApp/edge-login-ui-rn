@@ -158,7 +158,7 @@ export const ResecurePinScene = (props: SceneProps<'resecurePin'>) => {
   const dispatch = useDispatch()
 
   const handleComplete = () => {
-    if (onLogin != null) dispatch(submitLogin(account))
+    if (onLogin != null) dispatch(submitLogin(account)).catch(showError)
     else onComplete()
   }
 
