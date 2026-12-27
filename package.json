@@ -31,10 +31,11 @@
     "fix": "npm run lint -- --fix",
     "flow": "flow",
     "lint": "eslint .",
-    "precommit": "lint-staged && npm test && npm run types.masonfile",
+    "precommit": "lint-staged && npm test && npm run types.masonfile && npm run types.test",
     "prepare": "husky install && rimraf lib && tsc && cp src/index.flow.js lib/index.js.flow && cp -r src/assets lib",
-    "test": "tsc --noEmit && flow && node -r sucrase/register --test Masonfile.test.ts",
-    "types.masonfile": "tsc -p tsconfig.masonfile.json"
+    "test": "tsc --noEmit && flow && node -r sucrase/register -r ./test/setup.ts --test Masonfile.test.ts test/*.test.ts",
+    "types.masonfile": "tsc -p tsconfig.masonfile.json",
+    "types.test": "tsc -p tsconfig.test.json"
   },
   "lint-staged": {
     "*.{js,jsx,ts,tsx}": "eslint"

@@ -13,11 +13,11 @@
 - `npm run fix` - Auto-fix linting issues (`eslint . --fix`)
 - `npm run flow` - Flow type checking
 - `tsc` - TypeScript type checking
-- `npm test` - `tsc` and `flow` type checking, then the Masonfile's tests (`Masonfile.test.ts`, on `node:test`)
+- `npm test` - `tsc` and `flow` type checking, then `Masonfile.test.ts` and `test/*.test.ts` on `node:test`
 - `npm run types.masonfile` - Type-check `Masonfile.ts` against `@edge.app/mason-types` (`tsconfig.masonfile.json`; `tsc` skips the Masonfile)
-- `npm run precommit` - Full pre-commit check (lint-staged, `npm test`, then `npm run types.masonfile`)
+- `npm run types.test` - Type-check `test/` (`tsconfig.test.json`; `tsc` skips it to keep tests out of `lib/`)
+- `npm run precommit` - Full pre-commit check (lint-staged, `npm test`, `npm run types.masonfile`, then `npm run types.test`)
 - `npm run prepare` - Build the published `lib/` output (rimraf, tsc, copy Flow entry + assets)
-- This repo has no Jest suite; verification is `npm test` (`tsc` + `flow` + the Masonfile's tests) + ESLint
 
 ## Code Style Guidelines
 
@@ -34,7 +34,7 @@
 - **Localized Strings**: All user-facing text comes from `lstrings.*`, never hard-coded literals.
 - **Spacing**: Keep a minimum of 1rem TOTAL space between an element and its neighbors, including screen edges. "Total" is the sum contributed across nearby and parent elements, so examine them rather than each element in isolation: scene-edge padding from `ThemedScene` (`paddingRem`, default 0.5rem) plus an element's own 0.5rem margins via `Space`/`useSpaceStyle` compose to the 1rem total. An explicit override always takes precedence: the "unless otherwise specified" escape hatch applies to every case, screen edges included. The only built-in exception is flex layouts, which rely on flex gap and alignment for sibling spacing; even there, the 1rem screen-edge minimum still applies. Express spacing in rem through the layout primitives instead of hard-coded pixel margins
 - **Hooks**: Custom hooks in `src/hooks/`, follow `use*` naming convention
-- **Testing**: No Jest suite in this repo; rely on `npm test` (`tsc` and `flow` type-checking plus the Masonfile's tests) and ESLint
+- **Testing**: Tests run in plain Node, with no Jest and no component renderer. Put logic worth testing in `src/util/` or a reducer, away from components. `test/setup.ts` replaces the native modules; add a fake there when a test needs another one
 
 ## Sync With edge-react-gui
 

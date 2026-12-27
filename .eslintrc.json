@@ -52,6 +52,15 @@
         "@typescript-eslint/restrict-template-expressions": "off",
         "@typescript-eslint/strict-boolean-expressions": "off"
       }
+    },
+    {
+      "files": ["test/*.ts"],
+      "parserOptions": {
+        "project": "tsconfig.test.json"
+      },
+      "rules": {
+        "@typescript-eslint/no-floating-promises": "off"
+      }
     }
   ],
   "settings": {
