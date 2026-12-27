@@ -124,6 +124,8 @@ export const AnimatedWidthSlot = (props: Props): JSX.Element => {
         noFadeIn={isSettled}
         style={isSettled ? styles.settledChild : styles.child}
         visible={visible}
+        // One step opens the slot, so the child must not fade in before it:
+        waiting={isReducedMotion && target !== 1}
         onLayout={handleLayout}
       >
         {children}
