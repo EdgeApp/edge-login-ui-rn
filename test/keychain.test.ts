@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it } from 'node:test'
 
-import { getLoginKey } from '../src/keychain'
+import { lstrings } from '../src/common/locales/strings'
+import { enableTouchId, getLoginKey } from '../src/keychain'
 import { readKeychainFile, saveKeychainStatus } from '../src/util/keychainFile'
 import { nativeMethods, platform } from './fakeNative'
 import { makeUser } from './fakeUsers'
@@ -29,5 +30,38 @@ describe('getLoginKey', () => {
   it('returns nothing when the user cancels', async () => {
     nativeMethods.authenticateTouchID = async () => false
     assert.equal(await getLoginKey(alice, '', ''), undefined)
+  })
+  it('returns nothing when the user closes the Android prompt', async () => {
+    platform.OS = 'android'
+    nativeMethods.getKeychainStringWithFingerprint = async () => {
+      throw new Error('ErrorFingerprintNoLogin')
+    }
+    assert.equal(await getLoginKey(alice, '', ''), undefined)
+  })
+  it('throws when Android cannot read the secret', async () => {
+    platform.OS = 'android'
+    nativeMethods.getKeychainStringWithFingerprint = async () => {
+      throw new Error('ErrorFingerprintError')
+    }
+    await assert.rejects(getLoginKey(alice, '', ''), {
+      message: lstrings.biometric_login_unavailable
+    })
+  })
+})
+
+describe('enableTouchId', () => {
+  it('translates a native save error', async () => {
+    nativeMethods.setKeychainString = async () => {
+      throw new Error('Native text')
+    }
+    const account: any = {
+      getLoginKey: async () => 'key',
+      isDuressAccount: false,
+      rootLoginId: 'alice',
+      username: 'user-alice'
+    }
+    await assert.rejects(enableTouchId(account), {
+      message: lstrings.biometric_save_error
+    })
   })
 })

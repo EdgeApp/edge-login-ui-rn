@@ -2,6 +2,7 @@
 export const nativeMethods = {
   supportsTouchId: async (): Promise<boolean> => true,
   getSupportedBiometryType: async (): Promise<string | null> => 'FaceID',
+  setKeychainString: async (secret: string, name: string): Promise<void> => {},
   getKeychainString: async (name: string): Promise<string> =>
     `secret for ${name}`,
   authenticateTouchID: async (): Promise<boolean> => true,

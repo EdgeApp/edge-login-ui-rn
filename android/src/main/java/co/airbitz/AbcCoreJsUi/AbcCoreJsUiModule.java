@@ -25,7 +25,6 @@ import com.facebook.react.bridge.ReactMethod;
 import com.facebook.react.bridge.ReadableArray;
 import com.squareup.whorlwind.SharedPreferencesStorage;
 import com.squareup.whorlwind.Whorlwind;
-import io.reactivex.Completable;
 import io.reactivex.Observable;
 import io.reactivex.android.schedulers.AndroidSchedulers;
 import io.reactivex.disposables.Disposable;
@@ -144,12 +143,10 @@ public class AbcCoreJsUiModule extends ReactContextBaseJavaModule {
       Observable.just(value)
           .observeOn(Schedulers.io())
           .flatMapCompletable(
-              val -> {
-                Completable completable = mWhorlwind.write(key, ByteString.encodeUtf8(val));
-                promise.resolve(true);
-                return completable;
-              })
-          .subscribe();
+              val -> mWhorlwind.write(key, ByteString.encodeUtf8(val)))
+          .subscribe(
+              () -> promise.resolve(true),
+              throwable -> promise.reject("EIO", "Cannot write '" + key + "'", throwable));
     } else {
       promise.reject("EIO", "Cannot write '" + key + "'");
     }
@@ -239,10 +236,22 @@ public class AbcCoreJsUiModule extends ReactContextBaseJavaModule {
                   },
                   throwable -> {
                     Log.e("ERROR", "getKeyChainString:subscribe threw onError", throwable);
+                    fingerprintDialogFailed(callbacks);
                   });
     } catch (Exception e) {
-      Log.e("ERROR", "getKeyChainString:subscribe threw error");
+      Log.e("ERROR", "getKeyChainString:subscribe threw error", e);
+      fingerprintDialogFailed(callbacks);
     }
+  }
+
+  /** Closes the prompt and settles the read, so the caller does not wait forever. */
+  private void fingerprintDialogFailed(GetKeychainCallbacks callbacks) {
+    mSubscription = null;
+    if (mFingerprintDialog != null) {
+      mFingerprintDialog.dismiss();
+      mFingerprintDialog = null;
+    }
+    callbacks.onError();
   }
 
   private interface GetKeychainCallbacks {

@@ -7,6 +7,7 @@
 - changed: Show either the PIN dots or the biometric toggle on the login scene, never both.
 - changed: Show the same username field on both login flavors.
 - fixed: Stop logging request URLs and headers on Android.
+- fixed: Show an error when Android cannot read or save the biometric login.
 - removed: **Breaking:** The unused `pinUsernameButton*` theme keys.
 
 ## 4.2.1 (2026-12-26)
