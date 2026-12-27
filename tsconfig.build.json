@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "exclude": ["Masonfile.ts", "Masonfile.test.ts", "lib", "src/__tests__"]
+}

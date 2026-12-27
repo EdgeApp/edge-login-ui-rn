@@ -4,10 +4,12 @@ import { TextInput, View } from 'react-native'
 import Animated, {
   interpolate,
   interpolateColor,
+  ReduceMotion,
   SharedValue,
   useAnimatedRef,
   useAnimatedStyle,
   useDerivedValue,
+  useReducedMotion,
   useSharedValue,
   withDelay,
   withTiming
@@ -15,11 +17,14 @@ import Animated, {
 
 import { useHandler } from '../../hooks/useHandler'
 import { SpaceProps, useSpaceStyle } from '../../hooks/useSpaceStyle'
+import { useTextInputSync } from '../../hooks/useTextInputSync'
+import { DEFAULT_ANIMATION_DURATION_MS } from '../common/EdgeAnim'
 import { EdgeTouchableOpacity } from '../common/EdgeTouchableOpacity'
 import { EdgeTouchableWithoutFeedback } from '../common/EdgeTouchableWithoutFeedback'
 import { styled, styledWithRef } from '../hoc/styled'
 import { AnimatedIconComponent, CloseIconAnimated } from '../icons/ThemedIcons'
 import { useTheme } from '../services/ThemeContext'
+import { opacityAt, sizeAt, textInputTiming } from './textInputMotion'
 
 const AnimatedTextInput = Animated.createAnimatedComponent(TextInput)
 
@@ -123,17 +128,24 @@ export const SimpleTextInput = React.forwardRef<
   const themeRem = theme.rem(1)
 
   const hasIcon = Icon != null
-  const hasValue = value !== ''
 
   // Imperative methods:
   const inputRef = useAnimatedRef<TextInput>()
+  const { getText, reportText, textProgress, textProps } = useTextInputSync(
+    inputRef,
+    value
+  )
+  const handleChangeText = useHandler((text: string) => {
+    reportText(text, text)
+    if (onChangeText != null) onChangeText(text)
+  })
   function blur(): void {
     if (inputRef.current != null) inputRef.current.blur()
   }
   function clear(): void {
+    if (blurOnClear || getText() === '') blur()
     if (inputRef.current != null) inputRef.current.clear()
-    if (onChangeText != null) onChangeText('')
-    if (blurOnClear || !hasValue) blur()
+    handleChangeText('')
     if (onClear != null) onClear()
   }
   function focus(): void {
@@ -158,21 +170,21 @@ export const SimpleTextInput = React.forwardRef<
   // mounted state so the input doesn't flash its enabled look on entry:
   const disableAnimation = useSharedValue(disabled ? 1 : 0)
   React.useEffect(() => {
-    disableAnimation.value = withTiming(disabled ? 1 : 0)
+    disableAnimation.value = withTiming(disabled ? 1 : 0, textInputTiming)
   }, [disableAnimation, disabled])
 
   // Animates between 0 and 1 based on focus:
-  const baseDuration = 300
   const focusAnimation = useSharedValue(0)
 
   // A delayed focus animation is required for closing the top border when
   // animating everything back to their original positions.
-  const animationDelay = 0.4 * baseDuration
+  const animationDelay = 0.4 * DEFAULT_ANIMATION_DURATION_MS
 
   const handleBlur = useHandler(() => {
     focusAnimation.value = withDelay(
       animationDelay,
-      withTiming(0, { duration: baseDuration })
+      withTiming(0, textInputTiming),
+      ReduceMotion.Never
     )
     if (onBlur != null) onBlur()
   })
@@ -180,36 +192,37 @@ export const SimpleTextInput = React.forwardRef<
     clear()
   })
   const handleFocus = useHandler(() => {
-    focusAnimation.value = withTiming(1, { duration: baseDuration })
+    focusAnimation.value = withTiming(1, textInputTiming)
     if (onFocus != null) onFocus()
   })
   const handleSubmitEditing = useHandler(() => {
     if (onSubmitEditing != null) onSubmitEditing()
   })
 
-  const leftIconSize = useDerivedValue(
-    () =>
-      hasIcon
-        ? hasValue
-          ? 0
-          : interpolate(focusAnimation.value, [0, 1], [themeRem, 0])
-        : 0,
-    [hasIcon, hasValue]
+  // The icons make way for the focus, and for a text in a field without focus.
+  // Under Reduce Motion they do it in one step, while everything it moves is
+  // hidden:
+  const isReducedMotion = useReducedMotion()
+  const usedProgress = useDerivedValue(() =>
+    Math.max(focusAnimation.value, textProgress.value)
   )
-  const rightIconSize = useDerivedValue(
-    () => (hasValue ? themeRem : focusAnimation.value * themeRem),
-    [hasValue]
+  const usedSize = useDerivedValue(() =>
+    sizeAt(usedProgress.value, isReducedMotion)
   )
+  const usedOpacity = useDerivedValue(() =>
+    opacityAt(usedProgress.value, isReducedMotion)
+  )
+  // Only the left icon moves the line of text:
+  const textOpacity = useDerivedValue(() => (hasIcon ? usedOpacity.value : 1))
+  const placeholderOpacity = useDerivedValue(() =>
+    Math.min(1 - textProgress.value, textOpacity.value)
+  )
+  const leftIconSize = useDerivedValue(() =>
+    hasIcon ? (1 - usedSize.value) * themeRem : 0
+  )
+  const rightIconSize = useDerivedValue(() => usedSize.value * themeRem)
 
   const scale = useDerivedValue(() => scaleProp?.value ?? 1)
-
-  const hasValueAnimation = useDerivedValue(
-    () =>
-      hasValue
-        ? withTiming(1, { duration: baseDuration })
-        : withTiming(0, { duration: baseDuration }),
-    [hasValue]
-  )
 
   const interpolateIconColor = useAnimatedColorInterpolateFn(
     theme.textInputIconColor,
@@ -232,7 +245,7 @@ export const SimpleTextInput = React.forwardRef<
         scale={scale}
         spaceProps={spaceProps}
       >
-        <SideContainer size={leftIconSize}>
+        <SideContainer fade={usedOpacity} size={leftIconSize}>
           {Icon == null ? null : <Icon color={iconColor} size={leftIconSize} />}
         </SideContainer>
 
@@ -241,8 +254,8 @@ export const SimpleTextInput = React.forwardRef<
             <PlaceholderText
               allowFontScaling={false}
               disableAnimation={disableAnimation}
+              fade={placeholderOpacity}
               focusAnimation={focusAnimation}
-              hasValueAnimation={hasValueAnimation}
               scale={scale}
             >
               {placeholder}
@@ -257,15 +270,16 @@ export const SimpleTextInput = React.forwardRef<
             accessibilityState={{ disabled }}
             autoFocus={autoFocus}
             disableAnimation={disableAnimation}
+            fade={textOpacity}
             focusAnimation={focusAnimation}
             selectionColor={theme.textInputSelectionColor}
             testID={`${testID}.textInput`}
             textAlignVertical="top"
             scale={scale}
-            value={value}
+            {...textProps}
             // Callbacks:
             onBlur={handleBlur}
-            onChangeText={onChangeText}
+            onChangeText={handleChangeText}
             onFocus={handleFocus}
             onSubmitEditing={handleSubmitEditing}
             maxLength={maxLength}
@@ -283,7 +297,7 @@ export const SimpleTextInput = React.forwardRef<
           onPress={handleClearPress}
           testID={`${testID}.clearIcon`}
         >
-          <SideContainer size={rightIconSize}>
+          <SideContainer fade={usedOpacity} size={rightIconSize}>
             <CloseIconAnimated color={iconColor} size={rightIconSize} />
           </SideContainer>
         </EdgeTouchableOpacity>
@@ -333,20 +347,21 @@ const Container = styled(Animated.View)<{
   ]
 })
 
-const SideContainer = styled(Animated.View)<{ size: SharedValue<number> }>(
-  theme => ({ size }) => {
-    return [
-      {
-        alignItems: 'stretch',
-        aspectRatio: 1
-      },
-      useAnimatedStyle(() => ({
-        width: size.value,
-        opacity: size.value
-      }))
-    ]
-  }
-)
+const SideContainer = styled(Animated.View)<{
+  fade: SharedValue<number>
+  size: SharedValue<number>
+}>(theme => ({ fade, size }) => {
+  return [
+    {
+      alignItems: 'stretch',
+      aspectRatio: 1
+    },
+    useAnimatedStyle(() => ({
+      width: size.value,
+      opacity: Math.min(size.value, fade.value)
+    }))
+  ]
+})
 
 const InnerContainer = styled(View)({
   flex: 1
@@ -354,53 +369,52 @@ const InnerContainer = styled(View)({
 
 const PlaceholderText = styled(Animated.Text)<{
   disableAnimation: SharedValue<number>
+  fade: SharedValue<number>
   focusAnimation: SharedValue<number>
-  hasValueAnimation: SharedValue<number>
   scale: SharedValue<number>
-}>(
-  theme => ({ disableAnimation, focusAnimation, hasValueAnimation, scale }) => {
-    const rem = theme.rem(1)
-    const interpolatePlaceholderTextColor = useAnimatedColorInterpolateFn(
-      theme.textInputPlaceholderColor,
-      theme.textInputPlaceholderColorFocused,
-      theme.textInputPlaceholderColorDisabled
-    )
+}>(theme => ({ disableAnimation, fade, focusAnimation, scale }) => {
+  const rem = theme.rem(1)
+  const interpolatePlaceholderTextColor = useAnimatedColorInterpolateFn(
+    theme.textInputPlaceholderColor,
+    theme.textInputPlaceholderColorFocused,
+    theme.textInputPlaceholderColorDisabled
+  )
 
-    return [
-      {
-        position: 'absolute',
-        top: 0,
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: theme.rem(0.5),
-        paddingVertical: 0,
-        margin: 0
-      },
-      {
-        fontFamily: theme.fontFaceDefault,
-        fontSize: theme.rem(1),
-        includeFontPadding: false
-      },
-      useAnimatedStyle(() => {
-        return {
-          opacity: interpolate(hasValueAnimation.value, [0, 1], [1, 0]),
-          color: interpolatePlaceholderTextColor(
-            focusAnimation,
-            disableAnimation
-          ),
-          // Clamp in case an animated scale passes through 0:
-          fontSize: Math.max(scale.value * rem, 1)
-        }
-      })
-    ]
-  }
-)
+  return [
+    {
+      position: 'absolute',
+      top: 0,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: theme.rem(0.5),
+      paddingVertical: 0,
+      margin: 0
+    },
+    {
+      fontFamily: theme.fontFaceDefault,
+      fontSize: theme.rem(1),
+      includeFontPadding: false
+    },
+    useAnimatedStyle(() => {
+      return {
+        opacity: fade.value,
+        color: interpolatePlaceholderTextColor(
+          focusAnimation,
+          disableAnimation
+        ),
+        // Clamp in case an animated scale passes through 0:
+        fontSize: Math.max(scale.value * rem, 1)
+      }
+    })
+  ]
+})
 
 const InputField = styledWithRef(AnimatedTextInput)<{
   disableAnimation: SharedValue<number>
+  fade: SharedValue<number>
   focusAnimation: SharedValue<number>
   scale: SharedValue<number>
-}>(theme => ({ disableAnimation, focusAnimation, scale }) => {
+}>(theme => ({ disableAnimation, fade, focusAnimation, scale }) => {
   const rem = theme.rem(1)
   const interpolateTextColor = useAnimatedColorInterpolateFn(
     theme.textInputTextColor,
@@ -419,6 +433,7 @@ const InputField = styledWithRef(AnimatedTextInput)<{
     },
     useAnimatedStyle(() => ({
       color: interpolateTextColor(focusAnimation, disableAnimation),
+      opacity: fade.value,
       // Clamp in case an animated scale passes through 0:
       fontSize: Math.max(scale.value * rem, 1)
     }))
