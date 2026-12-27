@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 4.2.1 (2026-12-26)
+
+- added: Mason workflow that packs a commit of this package, so the app can be tested with it before a release. The published library behaves the same.
+
 ## 4.2.0 (2026-11-17)
 
 - changed: On React Native's new architecture, text that shrinks to fit needs the host app to forward `minimumFontSize` to React Native's Text, as edge-react-gui's react-native 0.86.0 patch does. Without it, that text can shrink to 4pt on iOS and 4dp on Android. See the README.
