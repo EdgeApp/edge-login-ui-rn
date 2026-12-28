@@ -4,7 +4,8 @@ import * as React from 'react'
 import { Text } from 'react-native'
 import Animated, {
   getAnimatedStyle,
-  LayoutAnimationConfig
+  LayoutAnimationConfig,
+  ReduceMotion
 } from 'react-native-reanimated'
 
 import { AnimatedWidthSlot } from '../../components/common/AnimatedWidthSlot'
@@ -121,6 +122,12 @@ describe('AnimatedWidthSlot', () => {
       .findAllByType(Animated.View)
       .filter(view => view.props.exiting != null)
     expect(fading).toHaveLength(1)
+    // It is short, plays under Reduce Motion, and moves nothing else:
+    expect(fading[0].props.exiting).toMatchObject({
+      durationV: 200,
+      reduceMotionV: ReduceMotion.Never
+    })
+    expect(fading[0].props.layout).toBeUndefined()
 
     show(false)
     expect(screen.queryByText('child')).toBeNull()
@@ -147,6 +154,17 @@ describe('AnimatedWidthSlot', () => {
     expect(childOpacity()).toBe(0)
     frames(500)
     expect(childOpacity()).toBe(1)
+  })
+
+  it('stays closed until its child is laid out', () => {
+    render(<Row visible={false} />)
+    screen.rerender(<Row visible />)
+    expect(widths(frames(200))).toEqual([0])
+    measure()
+    const opening = widths(frames(500))
+    expect(opening[0]).toBe(0)
+    expect(opening.length).toBeGreaterThan(10)
+    expect(width()).toBe(WIDTH)
   })
 
   it('turns back midway from where it is', () => {

@@ -749,6 +749,21 @@ describe('FilledTextInput', () => {
       expect(all[0].label).toEqual({ opacity: 1, size: raised })
     })
 
+    it('mounts disabled in its disabled look', () => {
+      const look = (): unknown[] => [
+        styleOf(around(input(), 'borderColor')).borderColor,
+        styleOf(input()).color
+      ]
+      render(<Screen {...full} />)
+      const [border, text] = look()
+      screen.unmount()
+      render(<Screen {...full} disabled />)
+      const all = frames(look, 400)
+      for (const now of all) expect(now).toEqual(all[0])
+      expect(all[0][0]).not.toBe(border)
+      expect(all[0][1]).not.toBe(text)
+    })
+
     it('fades the label in when the end of the focus is heard after a blur', () => {
       const { raised } = labelSizes()
       render(<Screen {...full} />)

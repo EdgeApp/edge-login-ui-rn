@@ -72,10 +72,10 @@ const styleOf = (instance: Instance): Record<string, any> => {
     ...jestAnimatedStyle?.value
   }
 }
-/** The closest element around one whose style has a width. */
-const sideOf = (instance: Instance): Instance => {
+/** The closest element around one whose style has a key. */
+const around = (instance: Instance, key: string): Instance => {
   let node = instance
-  while (typeof node.type !== 'string' || styleOf(node).width == null) {
+  while (typeof node.type !== 'string' || styleOf(node)[key] == null) {
     node = node.parent!
   }
   return node
@@ -94,6 +94,7 @@ interface Frame {
   search: Part
   clear: Part
   placeholder: number
+  border: string
   text: string
 }
 const partOf = (instance: Instance): Part => {
@@ -101,9 +102,10 @@ const partOf = (instance: Instance): Part => {
   return { opacity, size: width }
 }
 const frame = (): Frame => ({
-  search: partOf(sideOf(screen.getByTestId('searchIcon'))),
-  clear: partOf(sideOf(clearGlyph())),
+  search: partOf(around(screen.getByTestId('searchIcon'), 'width')),
+  clear: partOf(around(clearGlyph(), 'width')),
   placeholder: styleOf(screen.getByText('Label')).opacity,
+  border: styleOf(around(input(), 'borderColor')).borderColor,
   text: styleOf(input()).color
 })
 const frames = (ms: number = 900): Frame[] => {
@@ -290,6 +292,17 @@ describe('SimpleTextInput', () => {
       clear: { size: REM },
       placeholder: 0
     })
+  })
+
+  it('mounts disabled in its disabled look', () => {
+    render(<Screen />)
+    const enabled = frame()
+    screen.unmount()
+    render(<Screen disabled />)
+    const all = frames(400)
+    for (const now of all) expect(now).toEqual(all[0])
+    expect(all[0].border).not.toBe(enabled.border)
+    expect(all[0].text).not.toBe(enabled.text)
   })
 
   it('moves the icons with the focus, and keeps the placeholder', () => {
