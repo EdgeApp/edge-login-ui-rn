@@ -21,8 +21,9 @@ interface Props {
 
 /**
  * For new code, use `FadeView`. It can show its children at once as it mounts,
- * cross-fades a child whose `key` changes, and leaves no view behind. This one
- * always fades in as it mounts, and jumps under the system's Reduce Motion.
+ * and leaves no view behind. Give the `FadeView` itself a new `key`, and it
+ * cross-fades with the one before it. This one always fades in as it mounts,
+ * and jumps under the system's Reduce Motion.
  */
 const FadeComponent = (props: Props) => {
   const { children, duration = 500, visible, hidden } = props

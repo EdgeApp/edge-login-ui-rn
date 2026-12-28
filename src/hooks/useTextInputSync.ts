@@ -82,7 +82,7 @@ interface FieldText {
  * back. A new `value` is written unless it is a text the field reported and
  * still waits to see from the parent. Any other is the parent's own.
  *
- * Two limits, where one case looks the same as another:
+ * Three limits. In the first two, one case looks the same as another:
  * - A parent that skipped some of the typed texts, then sets one of those
  *   itself, is taken to pass it on late. The field shows its next text. This
  *   includes a text typed twice, of which the parent showed one: it may be the
@@ -91,6 +91,10 @@ interface FieldText {
  * - A parent that both reformats the text and renders behind newer typing
  *   shows its older text until its next one. A parent that sets its state in
  *   the change event does not lag.
+ * - A parent that turns a typed text back into the `value` it already had, by
+ *   lower-casing it or refusing a letter, gives no new `value`. So the field
+ *   keeps what was typed. Such a change belongs in the `shown` given to
+ *   `reportText`, which is what `transformInput` of `FilledTextInput` does.
  *
  * It compares plain refs: a shared value can read back an older text just
  * after it was set.

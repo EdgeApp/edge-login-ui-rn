@@ -13,7 +13,11 @@ import { setReducedMotion } from '../util/fakeTextField'
 
 const WIDTH = 60
 
-const Row = (props: { visible: boolean }): JSX.Element => (
+interface RowProps {
+  visible: boolean
+}
+
+const Row: React.FC<RowProps> = (props: RowProps) => (
   <AnimatedWidthSlot visible={props.visible}>
     <Text>child</Text>
   </AnimatedWidthSlot>

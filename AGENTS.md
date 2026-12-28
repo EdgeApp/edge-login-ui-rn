@@ -37,7 +37,7 @@
 
 ## Sync With edge-react-gui
 
-Several components are shared with `edge-react-gui` and carry an `IMPORTANT: Changes in this file MUST be synced...` header (e.g. `SceneButtons`, `TextInputModal`, `FilledTextInput`, `useTextInputSync`). Changes to those files must be mirrored in both repos. Where the two copies differ on purpose, the header says in what, so mirror the change rather than copy the file over. The conventions above (spacing, formatting, component reuse) match `edge-react-gui`'s `AGENTS.md`.
+Several components are shared with `edge-react-gui` and carry an `IMPORTANT: Changes in this file MUST be synced...` header (e.g. `SceneButtons`, `TextInputModal`, `FilledTextInput`, `useTextInputSync`). Changes to those files must be mirrored in both repos. Some headers say what differs on purpose. Where one does not, compare the two copies first. Always mirror the change rather than copy the file over. The conventions above (spacing, formatting, component reuse) match `edge-react-gui`'s `AGENTS.md`.
 
 ## Git Conventions
 

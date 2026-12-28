@@ -13,6 +13,7 @@ import {
 } from '../../components/themed/FilledTextInput'
 import { mockCommand, setReducedMotion } from '../util/fakeTextField'
 import { around, Instance, native, styleOf } from '../util/readTree'
+import { resetEventCount, typeText } from '../util/typeText'
 
 jest.mock('react-native/Libraries/Utilities/codegenNativeCommands', () =>
   jest
@@ -49,7 +50,7 @@ type ScreenProps = FieldProps & {
 }
 
 /** A screen that holds the text, as every screen with a field does. */
-const Screen = (props: ScreenProps): JSX.Element => {
+const Screen: React.FC<ScreenProps> = (props: ScreenProps) => {
   const { onChangeText, reformat = text => text, text = '', ...rest } = props
   const [value, setValue] = React.useState(text)
   React.useEffect(() => {
@@ -82,16 +83,8 @@ const blur = (): void => {
   fireEvent(input(), 'blur')
 }
 
-let eventCount = 0
-/** One change event, as `TextInput` hands it on: `onChange`, then the text. */
-const type = (text: string, cursor: number = text.length): void => {
-  const { onChange, onChangeText } = input().props
-  eventCount += 1
-  const selection = { start: cursor, end: cursor }
-  act(() => {
-    onChange({ nativeEvent: { eventCount, selection, text } })
-    onChangeText(text)
-  })
+const type = (text: string, cursor?: number): void => {
+  typeText(input(), text, cursor)
 }
 
 /** The elements directly inside one, without the components between them. */
@@ -144,7 +137,7 @@ const measureSpinner = (): void => {
 beforeEach(() => {
   setReducedMotion(false)
   mockCommand.mockClear()
-  eventCount = 0
+  resetEventCount()
 })
 
 describe('FilledTextInput', () => {
@@ -159,6 +152,7 @@ describe('FilledTextInput', () => {
       screen.rerender(<Screen text="from the screen" disabled />)
       expect(shown()).toBe('from the screen')
       expect(input().props.editable).toBe(false)
+      expect(input().props.accessibilityState).toEqual({ disabled: true })
       screen.rerender(<Screen text="" />)
       expect([held, shown()]).toEqual(['', ''])
       expect(native().setNativeProps).not.toHaveBeenCalled()
@@ -410,6 +404,13 @@ describe('FilledTextInput', () => {
       expect([held, shown()]).toEqual(['1234.56', '1,234.56'])
     })
 
+    it('formats what transformInput makes of a text', () => {
+      const transformInput = (text: string): string => text.replace('k', '000')
+      render(<Screen numeric transformInput={transformInput} />)
+      type('12k')
+      expect([held, shown()]).toEqual(['12000', '12,000'])
+    })
+
     /** A field whose screen is as late as each `rerender` makes it. */
     const lateField = (value: string): React.ReactElement => (
       <FilledTextInput numeric testID="field" value={value} />
@@ -459,17 +460,36 @@ describe('FilledTextInput', () => {
       expect(input().props.multiline).toBe(true)
     })
 
-    it('sizes its text by textsizeRem and scale', () => {
-      const fontSize = (props: FieldProps): number => {
-        render(<Screen {...props} />)
-        const out = styleOf(input()).fontSize
+    it('hands its other props to the native field', () => {
+      const nativeProps = {
+        autoCapitalize: 'words',
+        autoCorrect: false,
+        autoFocus: true,
+        blurOnSubmit: false,
+        inputAccessoryViewID: 'accessory',
+        keyboardType: 'email-address',
+        maxLength: 5,
+        returnKeyType: 'next',
+        secureTextEntry: true
+      } as const
+      render(<Screen {...nativeProps} />)
+      expect(input().props).toMatchObject(nativeProps)
+    })
+
+    it('sizes its text and label by textsizeRem and scale', () => {
+      const fontSizes = (props: FieldProps): number[] => {
+        render(<Screen {...props} placeholder="Label" />)
+        const out = [input(), screen.getByText('Label')].map(
+          instance => styleOf(instance).fontSize
+        )
         screen.unmount()
         return out
       }
       const { rem } = getTheme()
-      expect(fontSize({})).toBe(rem(1))
-      expect(fontSize({ textsizeRem: 2 })).toBe(rem(2))
-      expect(fontSize({ scale: makeMutable(0.75) })).toBe(0.75 * rem(1))
+      const small = 0.75 * rem(1)
+      expect(fontSizes({})).toEqual([rem(1), rem(1)])
+      expect(fontSizes({ textsizeRem: 2 })).toEqual([rem(2), 2 * rem(1)])
+      expect(fontSizes({ scale: makeMutable(0.75) })).toEqual([small, small])
     })
 
     it('gives a plain field the visible-password keyboard on Android', () => {
@@ -641,6 +661,14 @@ describe('FilledTextInput', () => {
       screen.rerender(<Screen />)
       expect(row()).toEqual([undefined, ''])
       screen.rerender(<Screen error="bad" />)
+      expect(visibility(textIn(slots()[0])!)).toBe(0)
+    })
+
+    it('fades in the message it mounted with when it follows another', () => {
+      render(<Screen error="bad" />)
+      screen.rerender(<Screen error="worse" />)
+      screen.rerender(<Screen error="bad" />)
+      expect(row()).toEqual(['bad', ''])
       expect(visibility(textIn(slots()[0])!)).toBe(0)
     })
 

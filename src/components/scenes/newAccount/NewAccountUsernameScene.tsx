@@ -147,7 +147,7 @@ export const ChangeUsernameComponent = (props: Props) => {
     setAvailableText(undefined)
     setErrorText(undefined)
 
-    // Validate the whole text, including if the last character was non-ASCII.
+    // An empty field shows no message:
     if (text.length === 0) return
 
     // Validate username format client-side for length and ASCII-ness

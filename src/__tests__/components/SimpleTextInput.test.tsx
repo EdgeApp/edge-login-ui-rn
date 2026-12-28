@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import * as React from 'react'
 import { Text } from 'react-native'
+import { makeMutable } from 'react-native-reanimated'
 
 import type { AnimatedIconComponent } from '../../components/icons/ThemedIcons'
 import { getTheme } from '../../components/services/ThemeContext'
@@ -12,6 +13,7 @@ import {
 } from '../../components/themed/SimpleTextInput'
 import { mockCommand, setReducedMotion } from '../util/fakeTextField'
 import { around, Instance, native, styleOf } from '../util/readTree'
+import { handOver } from '../util/typeText'
 
 jest.mock('react-native/Libraries/Utilities/codegenNativeCommands', () =>
   jest
@@ -32,7 +34,7 @@ type ScreenProps = Partial<SimpleTextInputProps> & {
 }
 
 /** A screen that holds the text, as every screen with a field does. */
-const Screen = (props: ScreenProps): JSX.Element => {
+const Screen: React.FC<ScreenProps> = (props: ScreenProps) => {
   const { text = '', onChangeText, ...rest } = props
   const [value, setValue] = React.useState(text)
   React.useEffect(() => {
@@ -160,13 +162,10 @@ describe('SimpleTextInput', () => {
   // field refuses here, so the hook sends one with the latest count:
   it('sends a clear that comes with keys still waiting to render', () => {
     render(<Screen />)
-    const { onChange, onChangeText } = input().props
+    const field = input()
     act(() => {
-      for (const [i, text] of ['a', 'ab'].entries()) {
-        const selection = { start: i + 1, end: i + 1 }
-        onChange({ nativeEvent: { eventCount: i + 1, selection, text } })
-        onChangeText(text)
-      }
+      handOver(field, { count: 1, cursor: 1, text: 'a' })
+      handOver(field, { count: 2, cursor: 2, text: 'ab' })
       ref.current!.clear()
     })
     expect([held, shown()]).toEqual(['', ''])
@@ -264,11 +263,39 @@ describe('SimpleTextInput', () => {
     expect(shown()).toBe('')
   })
 
+  it('hands its other props to the native field', () => {
+    const nativeProps = {
+      autoCapitalize: 'words',
+      autoCorrect: false,
+      autoFocus: true,
+      blurOnSubmit: false,
+      inputAccessoryViewID: 'accessory',
+      keyboardType: 'email-address',
+      maxLength: 5,
+      returnKeyType: 'next',
+      secureTextEntry: true
+    } as const
+    render(<Screen {...nativeProps} />)
+    expect(input().props).toMatchObject(nativeProps)
+  })
+
   const last = (list: Frame[]): Frame => list[list.length - 1]
   const sizes = (list: Frame[], part: 'search' | 'clear'): number[] =>
     list.map(frame => frame[part].size)
   /** The size of an icon. */
   const REM = getTheme().rem(1)
+
+  it('sizes its text and placeholder by scale', () => {
+    const fontSizes = (): number[] =>
+      [input(), screen.getByText('Label')].map(
+        instance => styleOf(instance).fontSize
+      )
+    render(<Screen />)
+    expect(fontSizes()).toEqual([REM, REM])
+    screen.unmount()
+    render(<Screen scale={makeMutable(0.75)} />)
+    expect(fontSizes()).toEqual([0.75 * REM, 0.75 * REM])
+  })
 
   it('moves the icons when a text comes or goes without the focus', () => {
     render(<Screen />)
@@ -333,6 +360,7 @@ describe('SimpleTextInput', () => {
     const enabled = frame()
     screen.unmount()
     render(<Screen disabled />)
+    expect(input().props.accessibilityState).toEqual({ disabled: true })
     const all = frames(400)
     for (const now of all) expect(now).toEqual(all[0])
     expect(all[0].border).not.toBe(enabled.border)
@@ -349,7 +377,10 @@ describe('SimpleTextInput', () => {
       search: { size: 0 },
       clear: { size: REM }
     })
+    // It keeps its focused look for a moment after a blur:
+    const focused = frame()
     blur()
+    for (const now of frames(96)) expect(now).toEqual(focused)
     expect(last(frames())).toMatchObject({
       search: { size: REM },
       clear: { size: 0 }

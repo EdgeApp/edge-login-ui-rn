@@ -17,6 +17,6 @@ module.exports = {
     ]
   },
   transformIgnorePatterns: [
-    '<rootDir>/node_modules/(?!(@react-native|react-native|edge-core-js|expo))'
+    '<rootDir>/node_modules/(?!(@react-native|react-native))'
   ]
 }

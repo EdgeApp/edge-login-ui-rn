@@ -7,9 +7,11 @@ import { lstrings } from '../../common/locales/strings'
 import { NewAccountUsernameScene } from '../../components/scenes/newAccount/NewAccountUsernameScene'
 import { PasswordLoginScene } from '../../components/scenes/PasswordLoginScene'
 import { ReduxStore } from '../../components/services/ReduxStore'
+import { FilledTextInput } from '../../components/themed/FilledTextInput'
 import { Imports, useSelector } from '../../types/ReduxTypes'
 import { mockCommand } from '../util/fakeTextField'
 import { Instance } from '../util/readTree'
+import { handOver, resetEventCount, typeText } from '../util/typeText'
 
 jest.mock('react-native/Libraries/Utilities/codegenNativeCommands', () =>
   jest
@@ -58,7 +60,7 @@ const imports: Imports = {
 }
 
 /** The scene that the real store has the app on. */
-const CurrentScene = (): JSX.Element | null => {
+const CurrentScene: React.FC = () => {
   const scene = useSelector(state => state.scene)
   switch (scene.name) {
     case 'newAccountUsername':
@@ -99,15 +101,8 @@ const open = async (name: SceneName): Promise<void> => {
 const input = (): Instance => screen.UNSAFE_getAllByType('TextInput' as any)[0]
 const shown = (): string => input().props.defaultValue
 
-let eventCount = 0
 const type = (text: string): void => {
-  const { onChange, onChangeText } = input().props
-  eventCount += 1
-  const selection = { start: text.length, end: text.length }
-  act(() => {
-    onChange({ nativeEvent: { eventCount, selection, text } })
-    onChangeText(text)
-  })
+  typeText(input(), text)
 }
 
 /**
@@ -129,15 +124,13 @@ const enter = (
 }
 /** Reports the oldest keys together, before the screen renders any of them. */
 const deliver = (events: number = pending.length): void => {
-  const { onChange, onChangeText } = input().props
+  const field = input()
   const tree = shown()
   let heard = 0
   act(() => {
-    for (const { count, cursor, text } of pending.splice(0, events)) {
-      const selection = { start: cursor, end: cursor }
-      onChange({ nativeEvent: { eventCount: count, selection, text } })
-      onChangeText(text)
-      heard = count
+    for (const event of pending.splice(0, events)) {
+      handOver(field, event)
+      heard = event.count
     }
   })
   for (const [count, text, start] of mockCommand.mock.calls.splice(0)) {
@@ -162,7 +155,7 @@ const texts = (): string[] => [
 beforeEach(() => {
   mockCommand.mockClear()
   mockCommits.length = 0
-  eventCount = 0
+  resetEventCount()
   pending.length = 0
   Object.assign(phone, { count: 0, cursor: 0, text: '' })
 })
@@ -181,10 +174,9 @@ describe.each<SceneName>(['newAccountUsername', 'passwordLogin'])(
         'madeup name',
         'madeup name'
       ])
-      // The scene never commits a text later than the field's own report:
-      for (const [value, text] of mockCommits) {
-        expect(value).toBe(text.toLowerCase())
-      }
+      // Each text of the scene commits with the field's own report, which is
+      // lower-case already:
+      for (const [value, text] of mockCommits) expect(value).toBe(text)
     })
 
     it('ends lower-case and whole, typed ahead of what comes back', async () => {
@@ -256,10 +248,8 @@ describe.each<SceneName>(['newAccountUsername', 'passwordLogin'])(
         for (let i = 0; i < 6; ++i) {
           enter('MADEUP'[i], i, i + 1)
           if (pending.length > lag) deliver(1)
-          // Nothing it wrote is newer than the phone's own keys:
-          expect(phone.text.slice(0, i + 1).toLowerCase()).toBe(
-            'madeup'.slice(0, i + 1)
-          )
+          // No older text was written over a key it has not heard yet:
+          expect(phone.text.slice(0, i + 1)).toBe('MADEUP'.slice(0, i + 1))
         }
         while (pending.length > 0) deliver(1)
         expect(texts()).toEqual(['madeup', 'madeup', 'madeup'])
@@ -307,14 +297,20 @@ describe('NewAccountUsernameScene', () => {
 
   it('checks a name behind a spinner, and keeps the name', async () => {
     await open('newAccountUsername')
+    const hasClearIcon = (): unknown =>
+      screen.UNSAFE_getByType(FilledTextInput).props.clearIcon
     type('Madeup')
+    expect(hasClearIcon()).toBe(true)
     expect(screen.UNSAFE_queryByType(ActivityIndicator)).toBeNull()
     await settle(500)
     expect(context.usernameAvailable).toHaveBeenCalledTimes(1)
     expect(screen.UNSAFE_getByType(ActivityIndicator)).toBeTruthy()
+    // The spinner takes the clear icon's place:
+    expect(hasClearIcon()).toBe(false)
     answer(true)
     await settle(500)
     expect(screen.UNSAFE_queryByType(ActivityIndicator)).toBeNull()
+    expect(hasClearIcon()).toBe(true)
     expect(screen.getByText(lstrings.username_available)).toBeTruthy()
     expect(shown()).toBe('madeup')
   })

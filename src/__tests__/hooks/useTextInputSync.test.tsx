@@ -5,6 +5,7 @@ import { TextInput, View } from 'react-native'
 
 import { TextInputSync, useTextInputSync } from '../../hooks/useTextInputSync'
 import { mockCommand } from '../util/fakeTextField'
+import { resetEventCount, typeText } from '../util/typeText'
 
 jest.mock('react-native/Libraries/Utilities/codegenNativeCommands', () =>
   jest
@@ -25,7 +26,7 @@ let sync: TextInputSync
 /** The text prop of every commit. */
 let commits: string[] = []
 
-const Field = (props: FieldProps): JSX.Element => {
+const Field: React.FC<FieldProps> = (props: FieldProps) => {
   const { disabled = false, show = raw => raw, value } = props
   const inputRef = React.useRef<TextInput>(null)
   const result = useTextInputSync(inputRef, value)
@@ -47,18 +48,8 @@ const Field = (props: FieldProps): JSX.Element => {
   )
 }
 
-let eventCount = 0
-
-/** One change event, as `TextInput` hands it on: `onChange`, then the text. */
-function report(raw: string, cursor: number | null = raw.length): void {
-  const { onChange, onChangeText } = screen.getByTestId('input').props
-  eventCount += 1
-  const selection =
-    cursor == null ? {} : { selection: { start: cursor, end: cursor } }
-  act(() => {
-    onChange?.({ nativeEvent: { eventCount, text: raw, ...selection } })
-    onChangeText(raw)
-  })
+function report(raw: string, cursor?: number | null): void {
+  typeText(screen.getByTestId('input'), raw, cursor)
 }
 const shownText = (): string => screen.getByTestId('input').props.defaultValue
 const parentGives = (value: string, props: Partial<FieldProps> = {}): void => {
@@ -68,7 +59,7 @@ const parentGives = (value: string, props: Partial<FieldProps> = {}): void => {
 beforeEach(() => {
   mockCommand.mockClear()
   commits = []
-  eventCount = 0
+  resetEventCount()
 })
 
 describe('useTextInputSync', () => {
@@ -466,7 +457,7 @@ describe('useTextInputSync', () => {
 
     it('keeps a key that lands before the effect of an older render', () => {
       // The parent keeps up: it sets its state in the change event.
-      const Upper = (): JSX.Element => {
+      const Upper: React.FC = () => {
         const [value, setValue] = React.useState('')
         const result = useTextInputSync(React.useRef(null), value)
         const text = result.textProps.defaultValue
