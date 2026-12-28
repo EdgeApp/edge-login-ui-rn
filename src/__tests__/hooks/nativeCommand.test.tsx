@@ -28,8 +28,8 @@ const Field = (): JSX.Element => {
   )
 }
 
-// The other suites mock this helper. Its place in React Native is not public,
-// so this one runs the real thing:
+// The suites that check the command mock this helper. Its place in React
+// Native is not public, so this one runs the real thing:
 it("sends its command through React Native's own helper", () => {
   render(<Field />)
   const { onChange, onChangeText } = screen.getByTestId('input').props

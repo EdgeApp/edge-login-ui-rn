@@ -47,7 +47,7 @@ const exit: Anim = {
  * when something around this is removed. Where it should not, put Reanimated's
  * `LayoutAnimationConfig` with `skipExiting` around a parent that stays.
  */
-export const FadeView = (props: Props): JSX.Element => {
+export const FadeView: React.FC<Props> = (props: Props) => {
   const { style, visible, ...rest } = props
   return (
     <EdgeAnim exit={exit} noLayoutAnimation style={style} visible={visible}>
@@ -61,7 +61,7 @@ export const FadeView = (props: Props): JSX.Element => {
  * opaque and then hide it. When that happens while the iPhone's keyboard
  * opens, iOS animates the hiding too, and the child flashes.
  */
-const FadeInView = (props: FadeInViewProps): JSX.Element => {
+const FadeInView: React.FC<FadeInViewProps> = (props: FadeInViewProps) => {
   const { children, noFadeIn = false, onLayout } = props
   const opacity = useSharedValue(noFadeIn ? 1 : 0)
 

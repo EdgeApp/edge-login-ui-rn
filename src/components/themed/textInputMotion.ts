@@ -25,8 +25,8 @@ export function getTextInputTiming(): WithTimingConfig {
 }
 
 /**
- * Takes a field's focus animation back to 0. The delay closes the top border
- * while everything else goes back to its place.
+ * Takes a field's focus animation back to 0. The field keeps its focused look
+ * for the length of the delay. Then all of it goes back together.
  */
 export function withFocusLoss(): number {
   const timing = getTextInputTiming()

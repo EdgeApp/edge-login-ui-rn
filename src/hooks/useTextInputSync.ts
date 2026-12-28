@@ -174,14 +174,14 @@ export function useTextInputSync(
     followText(shown)
     setFieldText({ text: shown, reports: reports.current })
 
-    // A clear is not enough by itself while keys wait to render: it carries
-    // the count of the last commit, and the native field refuses it.
     const { count, selectionEnd } = lastEvent.current
     const text = nativeText.current
     nativeText.current = shown
 
     // React Native drops a `text` prop its tree already holds, so that one
-    // is sent as a command:
+    // is sent as a command. `shown !== text` is for a field that was just
+    // cleared while keys wait to render: `TextInput.clear()` carries the count
+    // of the last commit, so the native field refuses it.
     if (
       (shown !== raw || shown !== text) &&
       shown === treeText.current &&

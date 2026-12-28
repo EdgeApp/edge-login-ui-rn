@@ -4,7 +4,7 @@ This repo implements a UI layer on top of [edge-core-js](https://github.com/Airb
 
 ## Basic usage for react native mobile application
 
-Edge expects to work with React Native v0.60.0 or greater.
+Edge expects to work with React Native v0.61.0 or greater.
 
 First, add the Edge libraries to your project:
 
@@ -37,7 +37,7 @@ The login UI depends on some extra external native libraries, which you will hav
 - react-native-webview v13
 - react-native-haptic-feedback v3 (optional)
 
-The text fields import `react-native/Libraries/Utilities/codegenNativeCommands`. React Native has shipped that file since v0.62, long before its index exported the function, so your app needs no change for this.
+The text fields import `react-native/Libraries/Utilities/codegenNativeCommands`. React Native has shipped that file since v0.61.0, but has only exported the function from its index since v0.80. Your app needs no change for this.
 
 On React Native's new architecture, also add `minimumFontSize: true` to the `validAttributes` of `textViewConfig` in `react-native/Libraries/Text/TextNativeComponent.js`, for example with patch-package, as edge-react-gui does. The login UI passes that prop as the floor for text that shrinks to fit, because the new architecture ignores `minimumFontScale`. Without the patch, that text can shrink to an illegible 4pt on iOS and 4dp on Android. React Native 0.89 fixes `minimumFontScale`, after which the patch isn't needed.
 

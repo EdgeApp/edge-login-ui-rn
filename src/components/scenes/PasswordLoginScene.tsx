@@ -464,6 +464,7 @@ export const PasswordLoginScene = (props: Props) => {
             returnKeyType="next"
             testID="usernameFormField"
             value={username}
+            transformInput={text => text.toLowerCase()}
             onChangeText={handleChangeUsername}
             onSubmitEditing={handleSubmitUsername}
           />

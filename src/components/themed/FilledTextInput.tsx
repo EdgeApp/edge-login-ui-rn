@@ -2,7 +2,12 @@
  * IMPORTANT: Changes in this file MUST be synced between edge-react-gui and
  * edge-login-ui-rn! The two differ only in the "disable animations" setting,
  * which the login UI does not have, in the props that only one of them has,
- * and in the login UI's labels and messages, which can take two lines.
+ * and in the login UI's labels and messages, which can take two lines. Also,
+ * only in the login UI:
+ * - Turning `clearIcon` on or off moves the icon.
+ * - `autoCorrect` has no default of its own.
+ * - `onChangeText` gets the number that a `numeric` field shows, after
+ *   `maxDecimals` has cut it, and no call for a key the field rejects.
  */
 
 import * as React from 'react'
@@ -87,6 +92,14 @@ export interface FilledTextInputProps extends SpaceProps {
   onChangeText?: (text: string) => void
   onClear?: () => void
   onFocus?: () => void
+  /**
+   * Changes a typed text before the field shows it and hands it to
+   * `onChangeText`. A caller that wants another text than the typed one must
+   * use this. Changing it in `onChangeText` fails when the result is the
+   * `value` the caller already had: the field then hears of no change, and
+   * keeps showing what was typed. The cursor keeps its distance from the end.
+   */
+  transformInput?: (input: string) => string
 
   // Other React Native TextInput properties:
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters' // Defaults to 'sentences'
@@ -162,6 +175,7 @@ export const FilledTextInput = React.forwardRef<
     onClear,
     onFocus,
     onSubmitEditing,
+    transformInput,
 
     // TextInput:
     autoCapitalize = props.secureTextEntry === true ? 'none' : undefined,
@@ -262,25 +276,26 @@ export const FilledTextInput = React.forwardRef<
   })
 
   const handleChangeText = useHandler((raw: string) => {
-    let nativeValue = raw
-    let shown = raw
+    let text = transformInput != null ? transformInput(raw) : raw
+    let shown = text
+    let isRejected = false
 
-    if (numeric === true && nativeValue !== '') {
-      if (isValidInput(nativeValue)) {
-        nativeValue = formatToNativeNumber(nativeValue)
-        shown = formatNumberInput(nativeValue, {
-          minDecimals,
-          maxDecimals
-        })
-      } else {
-        shown = getText()
-        nativeValue = formatToNativeNumber(shown)
-      }
+    if (numeric === true && text !== '') {
+      const lastShown = getText()
+      shown = isValidInput(text)
+        ? formatNumberInput(formatToNativeNumber(text), {
+            minDecimals,
+            maxDecimals
+          })
+        : lastShown
+      isRejected = shown === lastShown
+      // The caller holds the same number as the field shows:
+      text = formatToNativeNumber(shown)
     }
 
     reportText(raw, shown)
 
-    if (onChangeText != null) onChangeText(nativeValue)
+    if (onChangeText != null && !isRejected) onChangeText(text)
   })
   const handleClearPress = useHandler(() => {
     clear()
@@ -466,6 +481,8 @@ export const FilledTextInput = React.forwardRef<
           </TouchContainer>
         </Container>
       </EdgeTouchableWithoutFeedback>
+      {/* When the field is removed, its message goes with it at once. One that
+          leaves by itself still fades out. */}
       <LayoutAnimationConfig skipExiting>
         <MessagesContainer
           noLayoutFlow={charactersLeft === ''}
@@ -497,7 +514,7 @@ interface LabelProps {
   textsizeRem?: number
 }
 
-const Label = (props: LabelProps): JSX.Element => {
+const Label: React.FC<LabelProps> = (props: LabelProps) => {
   const {
     disableAnimation,
     focusAnimation,
@@ -535,7 +552,7 @@ interface EyeGlyphsProps {
 }
 
 /** Both of the eye's glyphs, of which one shows. */
-const EyeGlyphs = (props: EyeGlyphsProps): JSX.Element => {
+const EyeGlyphs: React.FC<EyeGlyphsProps> = (props: EyeGlyphsProps) => {
   const { color, off } = props
 
   const offOpacity = useSharedValue(off ? 1 : 0)
@@ -564,7 +581,7 @@ interface EyeGlyphProps {
   isStacked?: boolean
 }
 
-const EyeGlyph = (props: EyeGlyphProps): JSX.Element => {
+const EyeGlyph: React.FC<EyeGlyphProps> = (props: EyeGlyphProps) => {
   const { children, fade, isShown, isStacked = false } = props
   const style = useAnimatedStyle(() => ({ opacity: fade.value }))
   return (
@@ -588,7 +605,9 @@ interface FadingMessageProps {
  * A text under the field, which fades in and out. A new text or colour
  * cross-fades with the old one. What the field mounts with is there at once.
  */
-const FadingMessage = (props: FadingMessageProps): JSX.Element => {
+const FadingMessage: React.FC<FadingMessageProps> = (
+  props: FadingMessageProps
+) => {
   const { danger, numberOfLines, text } = props
   const key = `${danger ? 'danger' : ''}:${text}`
 

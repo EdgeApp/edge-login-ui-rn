@@ -35,8 +35,10 @@ interface Props {
  * other children travel with it, while the child fades in and out. When the
  * slot itself is removed, the child goes with it at once: a fade would keep
  * it, and all that holds it, on screen over whatever comes next.
+ *
+ * The motion is small, so it plays under the system's Reduce Motion too.
  */
-export const AnimatedWidthSlot = (props: Props): JSX.Element => {
+export const AnimatedWidthSlot: React.FC<Props> = (props: Props) => {
   const { children, visible } = props
 
   /** How far the slot is open, from 0 to 1. */

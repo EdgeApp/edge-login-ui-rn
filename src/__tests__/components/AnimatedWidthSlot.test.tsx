@@ -9,14 +9,7 @@ import Animated, {
 } from 'react-native-reanimated'
 
 import { AnimatedWidthSlot } from '../../components/common/AnimatedWidthSlot'
-
-const { ReducedMotionManager } = jest.requireActual<{
-  ReducedMotionManager: { setEnabled: (enabled: boolean) => void }
-}>('react-native-reanimated/lib/module/ReducedMotion')
-/** The system's Reduce Motion, as Reanimated follows it. */
-const setReducedMotion = (enabled: boolean): void => {
-  ReducedMotionManager.setEnabled(enabled)
-}
+import { setReducedMotion } from '../util/fakeTextField'
 
 const WIDTH = 60
 

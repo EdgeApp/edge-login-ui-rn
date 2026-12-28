@@ -7,7 +7,8 @@ import {
   Anim,
   EdgeAnim,
   fadeIn,
-  fadeInDown20
+  fadeInDown20,
+  LAYOUT_ANIMATION
 } from '../../components/common/EdgeAnim'
 
 /** The settings of the builder `EdgeAnim` hands over, functions left out. */
@@ -31,6 +32,15 @@ describe('EdgeAnim', () => {
     expect(buildersOf(fadeIn)).toEqual([builder, builder])
     expect(buildersOf(fadeIn)[1]).toBe(builder)
     expect(buildersOf(fadeInDown20)[0]).not.toBe(builder)
+  })
+
+  it('moves with the layout around it, unless told not to', () => {
+    const layout = (): unknown =>
+      screen.UNSAFE_getByType(Animated.View).props.layout
+    render(<EdgeAnim />)
+    expect(layout()).toBe(LAYOUT_ANIMATION)
+    screen.rerender(<EdgeAnim noLayoutAnimation />)
+    expect(layout()).toBeUndefined()
   })
 
   it.each([fadeIn, fadeInDown20])(

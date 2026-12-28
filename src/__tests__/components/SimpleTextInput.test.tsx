@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import * as React from 'react'
-import { StyleSheet, Text, TextInput } from 'react-native'
+import { Text } from 'react-native'
 
 import type { AnimatedIconComponent } from '../../components/icons/ThemedIcons'
 import { getTheme } from '../../components/services/ThemeContext'
@@ -10,24 +10,16 @@ import {
   SimpleTextInputProps,
   SimpleTextInputRef
 } from '../../components/themed/SimpleTextInput'
+import { mockCommand, setReducedMotion } from '../util/fakeTextField'
+import { around, Instance, native, styleOf } from '../util/readTree'
 
-const mockCommand = jest.fn()
-jest.mock('react-native/Libraries/Utilities/codegenNativeCommands', () => ({
-  __esModule: true,
-  default: () => ({
-    setTextAndSelection: (view: unknown, ...args: unknown[]) => {
-      mockCommand(...args)
-    }
-  })
-}))
-
-const { ReducedMotionManager } = jest.requireActual<{
-  ReducedMotionManager: { setEnabled: (enabled: boolean) => void }
-}>('react-native-reanimated/lib/module/ReducedMotion')
-/** The system's Reduce Motion, as Reanimated follows it. */
-const setReducedMotion = (enabled: boolean): void => {
-  ReducedMotionManager.setEnabled(enabled)
-}
+jest.mock('react-native/Libraries/Utilities/codegenNativeCommands', () =>
+  jest
+    .requireActual<typeof import('../util/fakeTextField')>(
+      '../util/fakeTextField'
+    )
+    .makeFakeNativeCommands()
+)
 
 const SearchIcon: AnimatedIconComponent = () => <Text testID="searchIcon" />
 
@@ -63,33 +55,12 @@ const Screen = (props: ScreenProps): JSX.Element => {
   )
 }
 
-type Instance = typeof screen.root
-
 const input = (): Instance => screen.getByTestId('field.textInput')
 const shown = (): string => input().props.defaultValue
 const press = (id: string): void => {
   fireEvent.press(screen.getByTestId(id))
 }
 
-/**
- * The style of an element on this frame. `getAnimatedStyle` cannot read those
- * of `styled`, which have several parts.
- */
-const styleOf = (instance: Instance): Record<string, any> => {
-  const { jestAnimatedStyle, jestInlineStyle, style } = instance.props
-  return {
-    ...(StyleSheet.flatten(jestInlineStyle ?? style) as object),
-    ...jestAnimatedStyle?.value
-  }
-}
-/** The closest element around one whose style has a key. */
-const around = (instance: Instance, key: string): Instance => {
-  let node = instance
-  while (typeof node.type !== 'string' || styleOf(node)[key] == null) {
-    node = node.parent!
-  }
-  return node
-}
 /** The clear icon's glyph, whose box makes room for it. */
 const clearGlyph = (): Instance =>
   screen
@@ -140,14 +111,6 @@ beforeEach(() => {
   setReducedMotion(false)
   mockCommand.mockClear()
 })
-
-type NativeMethods = Record<
-  'blur' | 'clear' | 'focus' | 'isFocused' | 'setNativeProps',
-  jest.Mock
->
-/** The native field's own methods, which the Jest preset mocks. */
-const native = (): NativeMethods =>
-  (screen.UNSAFE_getByType(TextInput).instance as unknown) as NativeMethods
 
 describe('SimpleTextInput', () => {
   it('shows what is typed and what the screen sets, without setNativeProps', () => {

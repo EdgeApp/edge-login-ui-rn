@@ -4,16 +4,15 @@ import * as React from 'react'
 import { TextInput, View } from 'react-native'
 
 import { TextInputSync, useTextInputSync } from '../../hooks/useTextInputSync'
+import { mockCommand } from '../util/fakeTextField'
 
-const mockCommand = jest.fn()
-jest.mock('react-native/Libraries/Utilities/codegenNativeCommands', () => ({
-  __esModule: true,
-  default: () => ({
-    setTextAndSelection: (view: unknown, ...args: unknown[]) => {
-      mockCommand(...args)
-    }
-  })
-}))
+jest.mock('react-native/Libraries/Utilities/codegenNativeCommands', () =>
+  jest
+    .requireActual<typeof import('../util/fakeTextField')>(
+      '../util/fakeTextField'
+    )
+    .makeFakeNativeCommands()
+)
 
 interface FieldProps {
   value: string
@@ -502,12 +501,21 @@ describe('useTextInputSync', () => {
     })
   })
 
+  it('shows a typed text that the parent sets after a text of its own', () => {
+    render(<Field value="" />)
+    report('abc')
+    parentGives('ABC')
+    // No late echo: the parent has moved on from what was typed.
+    parentGives('abc')
+    expect(shownText()).toBe('abc')
+  })
+
   it('shows a new text of a parent that rejected the typing', () => {
     render(<Field value="12" />)
     report('12x')
     parentGives('12')
     parentGives('12', { disabled: true })
-    // As today, the parent's silence does not undo the typing:
+    // The parent's silence does not undo the typing:
     expect(shownText()).toBe('12x')
     parentGives('99')
     expect(shownText()).toBe('99')

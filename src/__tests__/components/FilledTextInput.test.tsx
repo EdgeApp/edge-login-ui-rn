@@ -1,39 +1,26 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import * as React from 'react'
-import {
-  ActivityIndicator,
-  Platform,
-  StyleSheet,
-  Text,
-  TextInput
-} from 'react-native'
-import { LayoutAnimationConfig } from 'react-native-reanimated'
+import { ActivityIndicator, Text } from 'react-native'
+import { LayoutAnimationConfig, makeMutable } from 'react-native-reanimated'
 
 import type { AnimatedIconComponent } from '../../components/icons/ThemedIcons'
+import { getTheme } from '../../components/services/ThemeContext'
 import {
   FilledTextInput,
   FilledTextInputProps,
   FilledTextInputRef
 } from '../../components/themed/FilledTextInput'
+import { mockCommand, setReducedMotion } from '../util/fakeTextField'
+import { around, Instance, native, styleOf } from '../util/readTree'
 
-const mockCommand = jest.fn()
-jest.mock('react-native/Libraries/Utilities/codegenNativeCommands', () => ({
-  __esModule: true,
-  default: () => ({
-    setTextAndSelection: (view: unknown, ...args: unknown[]) => {
-      mockCommand(...args)
-    }
-  })
-}))
-
-const { ReducedMotionManager } = jest.requireActual<{
-  ReducedMotionManager: { setEnabled: (enabled: boolean) => void }
-}>('react-native-reanimated/lib/module/ReducedMotion')
-/** The system's Reduce Motion, as Reanimated follows it. */
-const setReducedMotion = (enabled: boolean): void => {
-  ReducedMotionManager.setEnabled(enabled)
-}
+jest.mock('react-native/Libraries/Utilities/codegenNativeCommands', () =>
+  jest
+    .requireActual<typeof import('../util/fakeTextField')>(
+      '../util/fakeTextField'
+    )
+    .makeFakeNativeCommands()
+)
 
 /** Holds what the animation thread has to say to JavaScript, while it is set. */
 const mockWaiting: { current?: Array<() => void> } = {}
@@ -83,8 +70,6 @@ const Screen = (props: ScreenProps): JSX.Element => {
   )
 }
 
-type Instance = typeof screen.root
-
 const input = (): Instance => screen.getByTestId('field.textInput')
 const shown = (): string => input().props.defaultValue
 const press = (id: string): void => {
@@ -109,30 +94,6 @@ const type = (text: string, cursor: number = text.length): void => {
   })
 }
 
-type NativeMethods = Record<
-  'blur' | 'clear' | 'focus' | 'isFocused' | 'setNativeProps' | 'setSelection',
-  jest.Mock
->
-/** The native field's own methods, which the Jest preset mocks. */
-const native = (): NativeMethods => {
-  const instance = (screen.UNSAFE_getByType(TextInput)
-    .instance as unknown) as NativeMethods
-  // The preset leaves this one out:
-  instance.setSelection ??= jest.fn()
-  return instance
-}
-
-/**
- * The style of an element on this frame. `getAnimatedStyle` cannot read the
- * field's, which has undefined values in it.
- */
-const styleOf = (instance: Instance): Record<string, any> => {
-  const { jestAnimatedStyle, jestInlineStyle, style } = instance.props
-  return {
-    ...(StyleSheet.flatten(jestInlineStyle ?? style) as object),
-    ...jestAnimatedStyle?.value
-  }
-}
 /** The elements directly inside one, without the components between them. */
 const childrenOf = (instance: Instance): Instance[] =>
   instance.children.reduce<Instance[]>(
@@ -151,14 +112,6 @@ const visibility = (instance: Instance): number => {
     if (typeof node.type === 'string') out *= styleOf(node).opacity ?? 1
   }
   return out
-}
-/** The closest view around an element whose style has a key. */
-const around = (instance: Instance, key: string): Instance => {
-  let node = instance
-  while (typeof node.type !== 'string' || styleOf(node)[key] == null) {
-    node = node.parent!
-  }
-  return node
 }
 const spinnerSlotWidth = (): unknown =>
   styleOf(around(screen.UNSAFE_getByType(ActivityIndicator), 'overflow')).width
@@ -189,7 +142,6 @@ const measureSpinner = (): void => {
 }
 
 beforeEach(() => {
-  Platform.OS = 'ios'
   setReducedMotion(false)
   mockCommand.mockClear()
   eventCount = 0
@@ -218,6 +170,42 @@ describe('FilledTextInput', () => {
       type('a')
       type('Ab')
       expect([held, shown()]).toEqual(['AB', 'AB'])
+    })
+
+    it('shows and hands over what transformInput makes of a text', () => {
+      const onChangeText = jest.fn()
+      const transformInput = (text: string): string =>
+        text.replace(/[^0-9]/g, '')
+      render(
+        <Screen transformInput={transformInput} onChangeText={onChangeText} />
+      )
+      type('1')
+      type('1a')
+      expect([held, shown()]).toEqual(['1', '1'])
+      // The tree holds that text already, so a command takes the letter back:
+      expect(mockCommand.mock.calls).toEqual([[2, '1', 1, 1]])
+      type('12')
+      expect(onChangeText.mock.calls).toEqual([['1'], ['1'], ['12']])
+    })
+
+    it('keeps newer letters when a late screen echoes a transformed text', () => {
+      const lateField = (value: string): React.ReactElement => (
+        <FilledTextInput
+          testID="field"
+          transformInput={text => text.toLowerCase()}
+          value={value}
+        />
+      )
+      render(lateField(''))
+      for (const text of ['A', 'aB', 'abC']) type(text)
+      for (const text of ['a', 'ab', 'abc']) {
+        screen.rerender(lateField(text))
+        expect(shown()).toBe('abc')
+      }
+      expect(mockCommand).not.toHaveBeenCalled()
+      type('ABC')
+      expect(shown()).toBe('abc')
+      expect(mockCommand.mock.calls).toEqual([[4, 'abc', 3, 3]])
     })
 
     it.each([false, true])('clears, with blurOnClear %s', blurOnClear => {
@@ -379,8 +367,19 @@ describe('FilledTextInput', () => {
       expect(shown()).toBe('0.123')
     })
 
+    it('adds the minimum decimals to what is typed, on the screen too', () => {
+      render(<Screen numeric minDecimals={2} />)
+      expect(typeAll(['1', '12.00', '1,234.5'])).toEqual([
+        '1.00',
+        '12.00',
+        '1,234.50'
+      ])
+      expect(held).toBe('1234.50')
+    })
+
     it('takes back a rejected character, and puts the cursor back', () => {
-      render(<Screen numeric text="1234.5" />)
+      const onChangeText = jest.fn()
+      render(<Screen numeric text="1234.5" onChangeText={onChangeText} />)
       type('1,234.5x')
       expect([held, shown()]).toEqual(['1234.5', '1,234.5'])
       expect(mockCommand.mock.calls).toEqual([[1, '1,234.5', 7, 7]])
@@ -388,20 +387,27 @@ describe('FilledTextInput', () => {
       type('1,2.34.5', 4)
       expect([held, shown()]).toEqual(['1234.5', '1,234.5'])
       expect(mockCommand.mock.calls.slice(1)).toEqual([[2, '1,234.5', 3, 3]])
+      expect(onChangeText).not.toHaveBeenCalled()
     })
 
     it('takes back every extra decimal', () => {
-      render(<Screen numeric maxDecimals={2} />)
+      const onChangeText = jest.fn()
+      render(<Screen numeric maxDecimals={2} onChangeText={onChangeText} />)
       type('1.23')
       type('1.234')
       type('1.235')
-      // KNOWN: the screen gets the number from before the cut, so the two
-      // differ by the decimals the field does not show.
-      expect([held, shown()]).toEqual(['1.235', '1.23'])
+      expect([held, shown()]).toEqual(['1.23', '1.23'])
+      expect(onChangeText.mock.calls).toEqual([['1.23']])
       expect(mockCommand.mock.calls).toEqual([
         [2, '1.23', 4, 4],
         [3, '1.23', 4, 4]
       ])
+    })
+
+    it('hands over the cut number of a paste', () => {
+      render(<Screen numeric maxDecimals={2} />)
+      type('1234.5678')
+      expect([held, shown()]).toEqual(['1234.56', '1,234.56'])
     })
 
     /** A field whose screen is as late as each `rerender` makes it. */
@@ -444,6 +450,54 @@ describe('FilledTextInput', () => {
       screen.rerender(lateField('12345'))
       screen.rerender(lateField('1234'))
       expect(shown()).toBe('1,234')
+    })
+  })
+
+  describe('looks', () => {
+    it('hands multiline to the native field', () => {
+      render(<Screen multiline />)
+      expect(input().props.multiline).toBe(true)
+    })
+
+    it('sizes its text by textsizeRem and scale', () => {
+      const fontSize = (props: FieldProps): number => {
+        render(<Screen {...props} />)
+        const out = styleOf(input()).fontSize
+        screen.unmount()
+        return out
+      }
+      const { rem } = getTheme()
+      expect(fontSize({})).toBe(rem(1))
+      expect(fontSize({ textsizeRem: 2 })).toBe(rem(2))
+      expect(fontSize({ scale: makeMutable(0.75) })).toBe(0.75 * rem(1))
+    })
+
+    it('gives a plain field the visible-password keyboard on Android', () => {
+      let AndroidField = FilledTextInput
+      jest.isolateModules(() => {
+        // The field needs the renderer's own React:
+        jest.doMock('react', () => React)
+        // It reads the platform as it loads:
+        const { Platform } = jest.requireActual<typeof import('react-native')>(
+          'react-native'
+        )
+        Platform.OS = 'android'
+        AndroidField = jest.requireActual<
+          typeof import('../../components/themed/FilledTextInput')
+        >('../../components/themed/FilledTextInput').FilledTextInput
+      })
+      jest.dontMock('react')
+      const keyboard = (props: FieldProps): unknown => {
+        render(<AndroidField {...props} testID="field" value="" />)
+        const { keyboardType } = input().props
+        screen.unmount()
+        return keyboardType
+      }
+      expect(keyboard({})).toBe('visible-password')
+      expect(keyboard({ keyboardType: 'numeric' })).toBe('numeric')
+      expect(keyboard({ secureTextEntry: true })).toBeUndefined()
+      render(<Screen />)
+      expect(input().props.keyboardType).toBeUndefined()
     })
   })
 
@@ -505,6 +559,12 @@ describe('FilledTextInput', () => {
     const row = (): unknown[] =>
       slots().map(slot => textIn(slot)?.props.children)
 
+    it('gives a message two lines, and the count its room', () => {
+      render(<Screen error="bad" maxLength={5} />)
+      expect(textIn(slots()[0])!.props.numberOfLines).toBe(2)
+      expect(styleOf(slots()[0]).flexShrink).toBe(1)
+    })
+
     it('counts the text, in place', () => {
       render(<Screen maxLength={5} text="ab" />)
       expect(row()).toEqual([undefined, '3'])
@@ -553,6 +613,8 @@ describe('FilledTextInput', () => {
         const colors: unknown[] = []
         const steps: Array<[FieldProps, string]> = [
           [{ valid: 'good' }, 'good'],
+          // Only the colour changes:
+          [{ error: 'good' }, 'good'],
           [{ error: 'bad' }, 'bad'],
           [{ error: 'worse' }, 'worse']
         ]
@@ -567,7 +629,7 @@ describe('FilledTextInput', () => {
           colors.push(styleOf(textIn(slots()[0])!).color)
         }
         expect(colors[0]).not.toBe(colors[1])
-        expect(colors[1]).toBe(colors[2])
+        expect(new Set(colors.slice(1)).size).toBe(1)
         screen.rerender(<Screen maxLength={5} />)
         expect(row()).toEqual([undefined, '5'])
       }
@@ -798,6 +860,16 @@ describe('FilledTextInput', () => {
       type('abc')
       blur()
       expect(last(frames(frame))).toEqual(filled)
+    })
+
+    it('keeps its focused look for a moment after a blur', () => {
+      render(<Screen {...full} />)
+      focus()
+      advance(400)
+      const focused = frame()
+      blur()
+      for (const now of frames(frame, 96)) expect(now).toEqual(focused)
+      expect(steps(frames(frame, 200), 'label')).toBeGreaterThan(5)
     })
 
     it('mounts disabled in its disabled look', () => {
