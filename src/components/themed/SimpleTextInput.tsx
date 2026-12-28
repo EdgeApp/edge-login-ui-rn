@@ -140,9 +140,12 @@ export const SimpleTextInput = React.forwardRef<
     if (inputRef.current != null) inputRef.current.blur()
   }
   function clear(): void {
-    if (blurOnClear || getText() === '') blur()
+    const isBlurring = blurOnClear || getText() === ''
     if (inputRef.current != null) inputRef.current.clear()
     handleChangeText('')
+    // Not before the clear: a blur can make iOS correct the text, and the
+    // native field then refuses a clear that does not know of it.
+    if (isBlurring) blur()
     if (onClear != null) onClear()
   }
   function focus(): void {

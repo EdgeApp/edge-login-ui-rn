@@ -158,6 +158,21 @@ describe('SimpleTextInput', () => {
     expect(native().blur).toHaveBeenCalledTimes(blurOnClear ? 1 : 0)
   })
 
+  it.each(['abc', ''])('blurs only after it cleared "%s"', text => {
+    const calls: string[] = []
+    render(
+      <Screen
+        blurOnClear
+        text={text}
+        onChangeText={() => calls.push('report')}
+      />
+    )
+    native().clear.mockImplementationOnce(() => calls.push('clear'))
+    native().blur.mockImplementationOnce(() => calls.push('blur'))
+    press('field.clearIcon')
+    expect(calls).toEqual(['clear', 'report', 'blur'])
+  })
+
   // React Native's own clear has the count of the last commit, which the native
   // field refuses here, so the hook sends one with the latest count:
   it('sends a clear that comes with keys still waiting to render', () => {
@@ -295,6 +310,15 @@ describe('SimpleTextInput', () => {
     screen.unmount()
     render(<Screen scale={makeMutable(0.75)} />)
     expect(fontSizes()).toEqual([0.75 * REM, 0.75 * REM])
+  })
+
+  it('leaves no room for an icon it does not have', () => {
+    render(<SimpleTextInput testID="field" value="" />)
+    // The icon's room is the first thing in the box:
+    const [iconRoom] = around(input(), 'borderColor').findAll(
+      node => typeof node.type === 'string' && styleOf(node).width != null
+    )
+    expect(styleOf(iconRoom).width).toBe(0)
   })
 
   it('moves the icons when a text comes or goes without the focus', () => {

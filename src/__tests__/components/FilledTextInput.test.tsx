@@ -4,7 +4,10 @@ import * as React from 'react'
 import { ActivityIndicator, Text } from 'react-native'
 import { LayoutAnimationConfig, makeMutable } from 'react-native-reanimated'
 
-import type { AnimatedIconComponent } from '../../components/icons/ThemedIcons'
+import {
+  AnimatedIconComponent,
+  EyeIconAnimated
+} from '../../components/icons/ThemedIcons'
 import { getTheme } from '../../components/services/ThemeContext'
 import {
   FilledTextInput,
@@ -228,6 +231,21 @@ describe('FilledTextInput', () => {
       expect(mocks.blur).toHaveBeenCalledTimes(1)
     })
 
+    it.each(['abc', ''])('blurs only after it cleared "%s"', text => {
+      const calls: string[] = []
+      render(
+        <Screen
+          blurOnClear
+          text={text}
+          onChangeText={() => calls.push('report')}
+        />
+      )
+      native().clear.mockImplementationOnce(() => calls.push('clear'))
+      native().blur.mockImplementationOnce(() => calls.push('blur'))
+      press('field.clearIcon')
+      expect(calls).toEqual(['clear', 'report', 'blur'])
+    })
+
     it("has the ref's methods and passes the events on", () => {
       const calls: string[] = []
       render(
@@ -404,6 +422,30 @@ describe('FilledTextInput', () => {
       expect([held, shown()]).toEqual(['1234.56', '1,234.56'])
     })
 
+    it.each(['0x1234', '0b11', '+5', '1e5', 'Infinity'])(
+      'takes back a pasted %s, which is no plain number',
+      pasted => {
+        const onChangeText = jest.fn()
+        render(
+          <Screen
+            numeric
+            maxDecimals={2}
+            text="12.5"
+            onChangeText={onChangeText}
+          />
+        )
+        type(pasted)
+        expect([held, shown()]).toEqual(['12.5', '12.5'])
+        expect(onChangeText).not.toHaveBeenCalled()
+      }
+    )
+
+    it('takes a negative number, and one that starts with its point', () => {
+      render(<Screen numeric maxDecimals={2} />)
+      expect(typeAll(['.', '.5', '-12.5'])).toEqual(['.', '0.5', '-12.5'])
+      expect(held).toBe('-12.5')
+    })
+
     it('formats what transformInput makes of a text', () => {
       const transformInput = (text: string): string => text.replace('k', '000')
       render(<Screen numeric transformInput={transformInput} />)
@@ -492,6 +534,12 @@ describe('FilledTextInput', () => {
       expect(fontSizes({ scale: makeMutable(0.75) })).toEqual([small, small])
     })
 
+    it('leaves no room for an icon it does not have', () => {
+      render(<Screen />)
+      const [iconRoom] = childrenOf(around(input(), 'borderColor'))
+      expect(styleOf(iconRoom).width).toBe(0)
+    })
+
     it('gives a plain field the visible-password keyboard on Android', () => {
       let AndroidField = FilledTextInput
       jest.isolateModules(() => {
@@ -550,6 +598,17 @@ describe('FilledTextInput', () => {
       }
       expect(input().props.autoCapitalize).toBe('none')
       expect(mockCommand).not.toHaveBeenCalled()
+    })
+
+    it('has the open eye first, and the crossed one over it', () => {
+      render(<Screen secureTextEntry />)
+      expect(
+        glyphs().map(node => node.findByType(EyeIconAnimated).props.off)
+      ).toEqual([false, true])
+      expect(glyphs().map(node => styleOf(node).position)).toEqual([
+        undefined,
+        'absolute'
+      ])
     })
 
     it.each([false, true])(
@@ -685,7 +744,7 @@ describe('FilledTextInput', () => {
   describe('motion', () => {
     const parts = {
       clear: { size: 0, opacity: 0 },
-      label: { size: 0, opacity: 0 },
+      label: { size: 0, opacity: 0, shift: 0 },
       left: { size: 0, opacity: 0 },
       prefix: { size: 0, opacity: 0 },
       text: { size: 0, opacity: 0 }
@@ -717,7 +776,11 @@ describe('FilledTextInput', () => {
       const spinner = screen.UNSAFE_getByType(ActivityIndicator)
       return {
         clear: { size: styleOf(clear).width, opacity: visibility(clear) },
-        label: { size: styleOf(label).fontSize, opacity: visibility(label) },
+        label: {
+          size: styleOf(label).fontSize,
+          opacity: visibility(label),
+          shift: styleOf(around(label, 'transform')).transform[0].translateY
+        },
         left: { size: styleOf(left).width, opacity: visibility(left) },
         prefix: {
           size: styleOf(prefix).transform[1].scale,
@@ -740,28 +803,36 @@ describe('FilledTextInput', () => {
         (frame, i) => i > 0 && frame[part].size !== all[i - 1][part].size
       ).length
 
-    /** The label's place in a settled field, by whether it is raised. */
-    const labelSizes = (): { inside: number; raised: number } => {
+    /** Where the label is: its font size, and how far it is moved up. */
+    interface Place {
+      size: number
+      shift: number
+    }
+    /** The label's raised place, as a settled field with a text has it. */
+    const raisedPlace = (): Place => {
       render(<Screen {...full} />)
-      const inside = frame().label.size
+      const inside = frame().label
       screen.unmount()
       render(<Screen {...full} text="500" />)
-      const raised = frame().label.size
+      const { shift, size } = frame().label
       screen.unmount()
-      expect(raised).toBeLessThan(inside)
-      return { inside, raised }
+      expect(size).toBeLessThan(inside.size)
+      expect(shift).toBeLessThan(inside.shift)
+      return { shift, size }
     }
-    const expectNoCrossing = (all: Frame[], raised: number): void => {
+    const expectNoCrossing = (all: Frame[], raised: Place): void => {
       for (const { label } of all) {
-        if (label.size !== raised) expect(label.opacity).toBe(0)
+        const isRaised =
+          label.size === raised.size && label.shift === raised.shift
+        if (!isRaised) expect(label.opacity).toBe(0)
       }
     }
     const opacities = (all: Frame[]): number[] =>
       all.map(frame => frame.label.opacity)
-    const expectFadeIn = (all: Frame[], raised: number): void => {
+    const expectFadeIn = (all: Frame[], raised: Place): void => {
       expectNoCrossing(all, raised)
       expect(all[0].label.opacity).toBe(0)
-      expect(last(all).label).toEqual({ opacity: 1, size: raised })
+      expect(last(all).label).toEqual({ opacity: 1, ...raised })
       expect(opacities(all)).toEqual([...opacities(all)].sort((a, b) => a - b))
     }
     const setText = (text: string): void => {
@@ -769,7 +840,7 @@ describe('FilledTextInput', () => {
     }
 
     it('moves the icons when a text comes, and fades the label in', () => {
-      const { raised } = labelSizes()
+      const raised = raisedPlace()
       render(<Screen {...full} />)
       const empty = frame()
       expect(empty.clear.size).toBe(0)
@@ -808,10 +879,10 @@ describe('FilledTextInput', () => {
     describe.each([false, true])(
       'a text that arrives, with Reduce Motion %s',
       reduced => {
-        let raised = 0
+        let raised: Place
         beforeEach(() => {
           setReducedMotion(reduced)
-          raised = labelSizes().raised
+          raised = raisedPlace()
         })
 
         it('while the field gains and loses the focus', () => {
@@ -870,13 +941,13 @@ describe('FilledTextInput', () => {
     })
 
     it('starts with the layout of the text it mounts with', () => {
-      const { raised } = labelSizes()
+      const raised = raisedPlace()
       render(<Screen {...full} text="500" />)
       const all = frames(frame, 400)
       for (const now of all) expect(now).toEqual(all[0])
       expect(all[0].clear.size).toBeGreaterThan(0)
       expect(all[0].left.size).toBe(0)
-      expect(all[0].label).toEqual({ opacity: 1, size: raised })
+      expect(all[0].label).toEqual({ opacity: 1, ...raised })
     })
 
     it('looks filled with a typed text that the screen does not have yet', () => {
@@ -916,7 +987,7 @@ describe('FilledTextInput', () => {
     })
 
     it('fades the label in when the end of the focus is heard after a blur', () => {
-      const { raised } = labelSizes()
+      const raised = raisedPlace()
       render(<Screen {...full} />)
       const waiting: Array<() => void> = []
       mockWaiting.current = waiting
@@ -927,6 +998,18 @@ describe('FilledTextInput', () => {
       expect(waiting).toHaveLength(1)
       act(waiting[0])
       advance(600)
+      setText('set')
+      expectFadeIn(frames(frame), raised)
+    })
+
+    it('fades the label in when a blur cut the first focus short', () => {
+      const raised = raisedPlace()
+      render(<Screen {...full} />)
+      focus()
+      advance(96)
+      blur()
+      focus()
+      advance(16)
       setText('set')
       expectFadeIn(frames(frame), raised)
     })

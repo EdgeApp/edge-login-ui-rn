@@ -8,6 +8,8 @@
  * - `autoCorrect` has no default of its own.
  * - `onChangeText` gets the number that a `numeric` field shows, after
  *   `maxDecimals` has cut it, and no call for a key the field rejects.
+ * - A `numeric` field rejects a text that is not a plain decimal number.
+ * - `clear()` clears before it blurs.
  */
 
 import * as React from 'react'
@@ -59,6 +61,13 @@ import { getTextInputTiming, withFocusLoss } from './textInputMotion'
 
 const AnimatedTextInput = Animated.createAnimatedComponent(UnscaledTextInput)
 const isAndroid = Platform.OS === 'android'
+
+/**
+ * A number the formatter can take. `isValidInput` also accepts what else
+ * JavaScript reads as a number, such as a pasted `0x1234`, which the formatter
+ * garbles or throws on.
+ */
+const PLAIN_NUMBER = /^-?\d*\.?\d*$/
 
 export type FilledTextInputReturnKeyType =
   | 'done'
@@ -227,9 +236,12 @@ export const FilledTextInput = React.forwardRef<
     if (inputRef.current != null) inputRef.current.blur()
   }
   function clear(): void {
-    if (blurOnClear || getText() === '') blur()
+    const isBlurring = blurOnClear || getText() === ''
     if (inputRef.current != null) inputRef.current.clear()
     handleChangeText('')
+    // Not before the clear: a blur can make iOS correct the text, and the
+    // native field then refuses a clear that does not know of it.
+    if (isBlurring) blur()
     if (onClear != null) onClear()
   }
   function focus(): void {
@@ -282,12 +294,11 @@ export const FilledTextInput = React.forwardRef<
 
     if (numeric === true && text !== '') {
       const lastShown = getText()
-      shown = isValidInput(text)
-        ? formatNumberInput(formatToNativeNumber(text), {
-            minDecimals,
-            maxDecimals
-          })
-        : lastShown
+      const number = formatToNativeNumber(text)
+      shown =
+        isValidInput(text) && PLAIN_NUMBER.test(number)
+          ? formatNumberInput(number, { minDecimals, maxDecimals })
+          : lastShown
       isRejected = shown === lastShown
       // The caller holds the same number as the field shows:
       text = formatToNativeNumber(shown)
