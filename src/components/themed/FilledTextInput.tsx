@@ -315,8 +315,8 @@ export const FilledTextInput = React.forwardRef<
     Math.max(focusAnimation.value, labelTextProgress.value)
   )
 
-  // The side icons, the prefix and the line of text make way for the focus, and
-  // for a text in a field without focus:
+  // With the focus, or with a text in a field without it, the left icon makes
+  // way, the clear icon and the prefix come in, and the line of text moves:
   const usedProgress = useDerivedValue(() =>
     Math.max(focusAnimation.value, textProgress.value)
   )

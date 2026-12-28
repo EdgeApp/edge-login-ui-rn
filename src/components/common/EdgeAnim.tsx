@@ -122,7 +122,9 @@ const builderMap: Record<AnimType, AnimBuilder> = {
 
 /**
  * One builder for each `Anim` object. Reanimated compares builders by identity,
- * and sends one it has not seen to the native side again on every render.
+ * and sends one it has not seen to the native side again on every render. This
+ * helps only an `Anim` that is a constant: one written inline is a new object,
+ * and so gets a new builder, on every render.
  */
 const animBuilders = new WeakMap<Anim, ComplexAnimationBuilder>()
 

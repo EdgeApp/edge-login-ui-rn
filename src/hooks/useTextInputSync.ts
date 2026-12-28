@@ -32,7 +32,7 @@ export interface TextInputSync {
     defaultValue: string
     onChange: (event: TextInputChangeEvent) => void
   }
-  /** The text the native field holds now. */
+  /** The text the field should show now. */
   getText: () => string
   /** 0 when empty, 1 with text, moved with withTiming. For animations only. */
   textProgress: SharedValue<number>
@@ -105,7 +105,8 @@ export function useTextInputSync(
   })
   const [textProgress, followText] = useTextProgress(value)
 
-  // The text the native field holds, and how often it has reported one:
+  // The text the field should show: the one last reported, or set by the
+  // parent. And how often the native field has reported one:
   const lastText = React.useRef(value)
   const reports = React.useRef(0)
   // The texts reported and not yet echoed by the parent, oldest first. The
@@ -113,13 +114,13 @@ export function useTextInputSync(
   const waitingTexts = React.useRef<string[]>([])
   // The parent's latest `value` that was dealt with:
   const parentText = React.useRef(value)
-  // From the latest change event, but `text` is what the native field holds
-  // once it has taken every write:
-  const lastEvent = React.useRef<{
-    count: number
-    selectionEnd?: number
-    text: string
-  }>({ count: 0, text: value })
+  // The text the native field holds once it has taken every write. Inside a
+  // change event this is already the new text, and `lastText` the one before:
+  const nativeText = React.useRef(value)
+  // From the latest change event:
+  const lastEvent = React.useRef<{ count: number; selectionEnd?: number }>({
+    count: 0
+  })
 
   // The `defaultValue` of the last commit, which is what the tree holds:
   const treeText = React.useRef(value)
@@ -143,7 +144,7 @@ export function useTextInputSync(
 
     // The parent set its own text:
     lastText.current = value
-    lastEvent.current.text = value
+    nativeText.current = value
     parentText.current = value
     waitingTexts.current = []
     followText(value)
@@ -159,11 +160,8 @@ export function useTextInputSync(
     } = event.nativeEvent as typeof event.nativeEvent & {
       selection?: { start: number; end: number }
     }
-    lastEvent.current = {
-      count: eventCount,
-      selectionEnd: selection?.end,
-      text: event.nativeEvent.text
-    }
+    lastEvent.current = { count: eventCount, selectionEnd: selection?.end }
+    nativeText.current = event.nativeEvent.text
   })
 
   const getText = useHandler(() => lastText.current)
@@ -178,8 +176,9 @@ export function useTextInputSync(
 
     // A clear is not enough by itself while keys wait to render: it carries
     // the count of the last commit, and the native field refuses it.
-    const { count, selectionEnd, text } = lastEvent.current
-    lastEvent.current.text = shown
+    const { count, selectionEnd } = lastEvent.current
+    const text = nativeText.current
+    nativeText.current = shown
 
     // React Native drops a `text` prop its tree already holds, so that one
     // is sent as a command:

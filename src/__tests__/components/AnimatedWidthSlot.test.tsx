@@ -141,6 +141,12 @@ describe('AnimatedWidthSlot', () => {
     show(false)
     expect(widths(frames(500)).length).toBeGreaterThan(5)
     expect(width()).toBe(0)
+
+    // From then on it opens like any other, with a fade:
+    show(true)
+    expect(childOpacity()).toBe(0)
+    frames(500)
+    expect(childOpacity()).toBe(1)
   })
 
   it('turns back midway from where it is', () => {

@@ -188,7 +188,8 @@ export const SimpleTextInput = React.forwardRef<
     if (onSubmitEditing != null) onSubmitEditing()
   })
 
-  // The icons make way for the focus, and for a text in a field without focus:
+  // With the focus, or with a text in a field without it, the left icon makes
+  // way and the clear icon comes in:
   const usedProgress = useDerivedValue(() =>
     Math.max(focusAnimation.value, textProgress.value)
   )
