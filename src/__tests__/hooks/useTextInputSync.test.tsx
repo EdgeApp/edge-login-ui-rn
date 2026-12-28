@@ -276,6 +276,16 @@ describe('useTextInputSync', () => {
     expect(mockCommand).not.toHaveBeenCalled()
   })
 
+  it('sends no clear for a field that the parent emptied', () => {
+    render(<Field value="" />)
+    report('abc')
+    parentGives('abc')
+    parentGives('')
+    clear()
+    expect(shownText()).toBe('')
+    expect(mockCommand).not.toHaveBeenCalled()
+  })
+
   // React Native handles all waiting events before React commits. Its own
   // clear then has the count of the last commit, which the field refuses:
   it('sends a clear that comes with keys still waiting to render', () => {

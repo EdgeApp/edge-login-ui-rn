@@ -287,6 +287,33 @@ describe('FilledTextInput', () => {
       expect(mocks.focus).toHaveBeenCalledTimes(2)
     })
 
+    it("goes by the field's own text while the screen is late", () => {
+      render(<FilledTextInput testID="field" value="" />)
+      const mocks = native()
+      mocks.blur.mockClear()
+      // It comes while the text still waits to render:
+      act(() => {
+        type('abc')
+        press('field.clearIcon')
+      })
+      expect(mocks.blur).not.toHaveBeenCalled()
+      // An empty field's clear icon blurs it:
+      press('field.clearIcon')
+      expect(mocks.blur).toHaveBeenCalledTimes(1)
+    })
+
+    it('stays empty when the screen clears it as it hears a text', () => {
+      render(
+        <Screen
+          onChangeText={text => {
+            if (text !== '') ref.current!.clear()
+          }}
+        />
+      )
+      type('abc')
+      expect([held, shown()]).toEqual(['', ''])
+    })
+
     it('leaves selecting the text on focus to the native field', () => {
       render(<Screen selectTextOnFocus text="abc" />)
       expect(input().props.selectTextOnFocus).toBe(true)
@@ -394,6 +421,19 @@ describe('FilledTextInput', () => {
       screen.rerender(lateField('12345'))
       expect(shown()).toBe('12,345')
       expect(mockCommand).not.toHaveBeenCalled()
+    })
+
+    it('takes back a character the screen has no number for yet', () => {
+      render(lateField(''))
+      type('12')
+      type('12x')
+      expect(shown()).toBe('12')
+      // Nor has the field rendered the 3 yet:
+      act(() => {
+        type('123')
+        type('123x')
+      })
+      expect(shown()).toBe('123')
     })
 
     it('goes back to an earlier number once the screen caught up', () => {
@@ -747,6 +787,17 @@ describe('FilledTextInput', () => {
       expect(all[0].clear.size).toBeGreaterThan(0)
       expect(all[0].left.size).toBe(0)
       expect(all[0].label).toEqual({ opacity: 1, size: raised })
+    })
+
+    it('looks filled with a typed text that the screen does not have yet', () => {
+      render(<Screen {...full} text="abc" />)
+      const filled = frame()
+      screen.unmount()
+      render(<FilledTextInput {...full} testID="field" value="" />)
+      focus()
+      type('abc')
+      blur()
+      expect(last(frames(frame))).toEqual(filled)
     })
 
     it('mounts disabled in its disabled look', () => {

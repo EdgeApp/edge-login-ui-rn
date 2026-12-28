@@ -11,6 +11,16 @@ import {
   SimpleTextInputRef
 } from '../../components/themed/SimpleTextInput'
 
+const mockCommand = jest.fn()
+jest.mock('react-native/Libraries/Utilities/codegenNativeCommands', () => ({
+  __esModule: true,
+  default: () => ({
+    setTextAndSelection: (view: unknown, ...args: unknown[]) => {
+      mockCommand(...args)
+    }
+  })
+}))
+
 const { ReducedMotionManager } = jest.requireActual<{
   ReducedMotionManager: { setEnabled: (enabled: boolean) => void }
 }>('react-native-reanimated/lib/module/ReducedMotion')
@@ -128,6 +138,7 @@ const blur = (): void => {
 
 beforeEach(() => {
   setReducedMotion(false)
+  mockCommand.mockClear()
 })
 
 type NativeMethods = Record<
@@ -180,6 +191,48 @@ describe('SimpleTextInput', () => {
     expect(onClear).toHaveBeenCalledTimes(1)
     expect(native().clear).toHaveBeenCalledTimes(1)
     expect(native().blur).toHaveBeenCalledTimes(blurOnClear ? 1 : 0)
+  })
+
+  // React Native's own clear has the count of the last commit, which the native
+  // field refuses here, so the hook sends one with the latest count:
+  it('sends a clear that comes with keys still waiting to render', () => {
+    render(<Screen />)
+    const { onChange, onChangeText } = input().props
+    act(() => {
+      for (const [i, text] of ['a', 'ab'].entries()) {
+        const selection = { start: i + 1, end: i + 1 }
+        onChange({ nativeEvent: { eventCount: i + 1, selection, text } })
+        onChangeText(text)
+      }
+      ref.current!.clear()
+    })
+    expect([held, shown()]).toEqual(['', ''])
+    expect(mockCommand.mock.calls).toEqual([[2, '', 0, 0]])
+  })
+
+  it('does not blur for a clear of a text the screen does not have yet', () => {
+    render(<SimpleTextInput testID="field" value="" />)
+    native().blur.mockClear()
+    // Not even while the text waits to render:
+    act(() => {
+      fireEvent.changeText(input(), 'abc')
+      press('field.clearIcon')
+    })
+    expect(native().blur).not.toHaveBeenCalled()
+    press('field.clearIcon')
+    expect(native().blur).toHaveBeenCalledTimes(1)
+  })
+
+  it('stays empty when the screen clears it as it hears a text', () => {
+    render(
+      <Screen
+        onChangeText={text => {
+          if (text !== '') ref.current!.clear()
+        }}
+      />
+    )
+    fireEvent.changeText(input(), 'abc')
+    expect([held, shown()]).toEqual(['', ''])
   })
 
   it("has the ref's methods", () => {
@@ -292,6 +345,24 @@ describe('SimpleTextInput', () => {
       clear: { size: REM },
       placeholder: 0
     })
+  })
+
+  it('looks filled with a typed text that the screen does not have yet', () => {
+    render(<Screen text="abc" />)
+    const filled = frame()
+    screen.unmount()
+    render(
+      <SimpleTextInput
+        iconComponent={SearchIcon}
+        placeholder="Label"
+        testID="field"
+        value=""
+      />
+    )
+    focus()
+    fireEvent.changeText(input(), 'abc')
+    blur()
+    expect(last(frames())).toEqual(filled)
   })
 
   it('mounts disabled in its disabled look', () => {
