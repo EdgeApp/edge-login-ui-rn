@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- changed: The icons, labels and messages of text fields move or fade when they change, where some of them jumped.
+- changed: Require react-native-reanimated v3.6.0 or later, and React Native v0.66.0 or later.
+- fixed: Letters lost while typing fast in text fields
+
 ## 4.2.1 (2026-12-26)
 
 - added: Mason workflow that packs a commit of this package, so the app can be tested with it before a release. The published library behaves the same.
