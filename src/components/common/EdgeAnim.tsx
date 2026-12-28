@@ -19,11 +19,14 @@ import Animated, {
   FadeOutRight,
   FadeOutUp,
   LinearTransition,
+  ReduceMotion,
   StretchInY,
   StretchOutY
 } from 'react-native-reanimated'
 
 export const DEFAULT_ANIMATION_DURATION_MS = 300
+/** For what leaves the screen, which takes less time than what enters it. */
+export const EXIT_ANIMATION_DURATION_MS = 200
 export const LAYOUT_ANIMATION = LinearTransition.duration(
   DEFAULT_ANIMATION_DURATION_MS
 )
@@ -81,17 +84,23 @@ type AnimType =
   | AnimTypeStretchIns
   | AnimTypeStretchOuts
 
-interface Anim {
+export interface Anim {
   type: AnimType
   delay?: number
   duration?: number
   distance?: number
+
+  /** What to do under the system's Reduce Motion, which drops it by default. */
+  reduceMotion?: ReduceMotion
 }
 
 interface Props extends ViewProps {
   disableAnimation?: boolean
   enter?: Anim
   exit?: Anim
+
+  /** Leaves out the default LAYOUT_ANIMATION. */
+  noLayoutAnimation?: boolean
 
   visible?: boolean
 }
@@ -111,13 +120,31 @@ const builderMap: Record<AnimType, AnimBuilder> = {
   stretchOutY: StretchOutY
 }
 
-const getAnimBuilder = (anim?: Anim) => {
+/**
+ * One builder for each `Anim` object. Reanimated compares builders by identity,
+ * and sends one it has not seen to the native side again on every render. This
+ * helps only an `Anim` that is a constant: one written inline is a new object,
+ * and so gets a new builder, on every render.
+ */
+const animBuilders = new WeakMap<Anim, ComplexAnimationBuilder>()
+
+const getAnimBuilder = (anim?: Anim): ComplexAnimationBuilder | undefined => {
   if (anim == null) return
+  let builder = animBuilders.get(anim)
+  if (builder == null) {
+    builder = makeAnimBuilder(anim)
+    animBuilders.set(anim, builder)
+  }
+  return builder
+}
+
+const makeAnimBuilder = (anim: Anim): ComplexAnimationBuilder => {
   const {
     type,
     delay = 0,
     duration = DEFAULT_ANIMATION_DURATION_MS,
-    distance
+    distance,
+    reduceMotion
   } = anim
   const animBuilder = builderMap[type]
 
@@ -125,6 +152,7 @@ const getAnimBuilder = (anim?: Anim) => {
     .delay(delay)
     .duration(duration)
     .easing(Easing.inOut(Easing.quad))
+  if (reduceMotion != null) builder = builder.reduceMotion(reduceMotion)
 
   // Allow initialValue distance for fadeIn transitions only as we
   // can only specify an initial value. fadeOut transitions would
@@ -151,6 +179,7 @@ const EdgeAnimInner = ({
   disableAnimation,
   enter,
   exit,
+  noLayoutAnimation = false,
   visible = true,
   ...rest
 }: Props): JSX.Element | null => {
@@ -164,7 +193,7 @@ const EdgeAnimInner = ({
 
   return (
     <Animated.View
-      layout={LAYOUT_ANIMATION}
+      layout={noLayoutAnimation ? undefined : LAYOUT_ANIMATION}
       entering={entering}
       exiting={exiting}
       {...rest}

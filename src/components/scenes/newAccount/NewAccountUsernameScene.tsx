@@ -143,12 +143,11 @@ export const ChangeUsernameComponent = (props: Props) => {
     }
 
     // Save the input and clear out previous text input status messages.
-    setUsername(text.toLowerCase())
+    setUsername(text)
     setAvailableText(undefined)
     setErrorText(undefined)
 
-    // Validate on the actual user input, including if the last character was
-    // non-ASCII.
+    // An empty field shows no message:
     if (text.length === 0) return
 
     // Validate username format client-side for length and ASCII-ness
@@ -244,6 +243,7 @@ export const ChangeUsernameComponent = (props: Props) => {
             autoCorrect={false}
             autoFocus
             placeholder={lstrings.username}
+            transformInput={text => text.toLowerCase()}
             onChangeText={handleChangeText}
             onSubmitEditing={handleNext}
             returnKeyType="next"
