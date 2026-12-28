@@ -230,13 +230,20 @@ describe('SimpleTextInput', () => {
       <SimpleTextInput testID="field" value={value} />
     )
     render(lateField(''))
-    fireEvent.changeText(input(), 'a')
-    fireEvent.changeText(input(), 'ab')
-    screen.rerender(lateField('a'))
-    expect(shown()).toBe('ab')
-    screen.rerender(lateField('ab'))
+    for (const text of ['P', 'Pi', 'Pir']) fireEvent.changeText(input(), text)
+    for (const text of ['P', 'Pi', 'Pir']) {
+      screen.rerender(lateField(text))
+      expect(shown()).toBe('Pir')
+    }
     screen.rerender(lateField('own'))
     expect(shown()).toBe('own')
+  })
+
+  it('takes a missing text as an empty one', () => {
+    // As untyped data can hand over:
+    const missing = (undefined as unknown) as string
+    render(<SimpleTextInput testID="field" value={missing} />)
+    expect(shown()).toBe('')
   })
 
   const last = (list: Frame[]): Frame => list[list.length - 1]

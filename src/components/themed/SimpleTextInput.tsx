@@ -9,20 +9,18 @@ import Animated, {
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
-  withDelay,
   withTiming
 } from 'react-native-reanimated'
 
 import { useHandler } from '../../hooks/useHandler'
 import { SpaceProps, useSpaceStyle } from '../../hooks/useSpaceStyle'
 import { useTextInputSync } from '../../hooks/useTextInputSync'
-import { DEFAULT_ANIMATION_DURATION_MS } from '../common/EdgeAnim'
 import { EdgeTouchableOpacity } from '../common/EdgeTouchableOpacity'
 import { EdgeTouchableWithoutFeedback } from '../common/EdgeTouchableWithoutFeedback'
 import { styled, styledWithRef } from '../hoc/styled'
 import { AnimatedIconComponent, CloseIconAnimated } from '../icons/ThemedIcons'
 import { useTheme } from '../services/ThemeContext'
-import { getTextInputTiming } from './textInputMotion'
+import { getTextInputTiming, withFocusLoss } from './textInputMotion'
 
 const AnimatedTextInput = Animated.createAnimatedComponent(TextInput)
 
@@ -131,7 +129,8 @@ export const SimpleTextInput = React.forwardRef<
   const inputRef = useAnimatedRef<TextInput>()
   const { getText, reportText, textProgress, textProps } = useTextInputSync(
     inputRef,
-    value
+    // Untyped data can hand over a missing value, whatever the props say:
+    value ?? ''
   )
   const handleChangeText = useHandler((text: string) => {
     reportText(text, text)
@@ -174,17 +173,8 @@ export const SimpleTextInput = React.forwardRef<
   // Animates between 0 and 1 based on focus:
   const focusAnimation = useSharedValue(0)
 
-  // A delayed focus animation is required for closing the top border when
-  // animating everything back to their original positions.
-  const animationDelay = 0.4 * DEFAULT_ANIMATION_DURATION_MS
-
   const handleBlur = useHandler(() => {
-    const timing = getTextInputTiming()
-    focusAnimation.value = withDelay(
-      animationDelay,
-      withTiming(0, timing),
-      timing.reduceMotion
-    )
+    focusAnimation.value = withFocusLoss()
     if (onBlur != null) onBlur()
   })
   const handleClearPress = useHandler(() => {

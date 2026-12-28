@@ -4,7 +4,12 @@
  * which the login UI does not have.
  */
 
-import { ReduceMotion, WithTimingConfig } from 'react-native-reanimated'
+import {
+  ReduceMotion,
+  withDelay,
+  withTiming,
+  WithTimingConfig
+} from 'react-native-reanimated'
 
 import { DEFAULT_ANIMATION_DURATION_MS } from '../common/EdgeAnim'
 
@@ -17,4 +22,18 @@ export function getTextInputTiming(): WithTimingConfig {
     duration: DEFAULT_ANIMATION_DURATION_MS,
     reduceMotion: ReduceMotion.Never
   }
+}
+
+/**
+ * Takes a field's focus animation back to 0. The delay closes the top border
+ * while everything else goes back to its place.
+ */
+export function withFocusLoss(): number {
+  const timing = getTextInputTiming()
+  return withDelay(
+    0.4 * DEFAULT_ANIMATION_DURATION_MS,
+    withTiming(0, timing),
+    // Without this, the delay follows the system's Reduce Motion:
+    timing.reduceMotion
+  )
 }

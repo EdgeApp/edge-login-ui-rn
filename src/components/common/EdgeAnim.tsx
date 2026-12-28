@@ -120,8 +120,23 @@ const builderMap: Record<AnimType, AnimBuilder> = {
   stretchOutY: StretchOutY
 }
 
-const getAnimBuilder = (anim?: Anim) => {
+/**
+ * One builder for each `Anim` object. Reanimated compares builders by identity,
+ * and sends one it has not seen to the native side again on every render.
+ */
+const animBuilders = new WeakMap<Anim, ComplexAnimationBuilder>()
+
+const getAnimBuilder = (anim?: Anim): ComplexAnimationBuilder | undefined => {
   if (anim == null) return
+  let builder = animBuilders.get(anim)
+  if (builder == null) {
+    builder = makeAnimBuilder(anim)
+    animBuilders.set(anim, builder)
+  }
+  return builder
+}
+
+const makeAnimBuilder = (anim: Anim): ComplexAnimationBuilder => {
   const {
     type,
     delay = 0,

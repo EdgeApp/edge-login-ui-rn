@@ -125,8 +125,6 @@ export function EyeIconAnimated(
 ): JSX.Element {
   const { off, ...rest } = props
 
-  // Swapping between two icons causes rendering glitches,
-  // so we recycle the same component with different props:
   return AnimatedFontIcon({
     ...rest,
     IconComponent: IonIcon,

@@ -8,6 +8,7 @@ import {
   Text,
   TextInput
 } from 'react-native'
+import { LayoutAnimationConfig } from 'react-native-reanimated'
 
 import type { AnimatedIconComponent } from '../../components/icons/ThemedIcons'
 import {
@@ -33,6 +34,18 @@ const { ReducedMotionManager } = jest.requireActual<{
 const setReducedMotion = (enabled: boolean): void => {
   ReducedMotionManager.setEnabled(enabled)
 }
+
+/** Holds what the animation thread has to say to JavaScript, while it is set. */
+const mockWaiting: { current?: Array<() => void> } = {}
+jest.mock('react-native-reanimated', () => {
+  const actual = jest.requireActual<any>('react-native-reanimated')
+  return Object.defineProperty(Object.create(actual), 'runOnJS', {
+    value: (fn: () => void) => () => {
+      if (mockWaiting.current == null) actual.runOnJS(fn)()
+      else mockWaiting.current.push(fn)
+    }
+  })
+})
 
 const LeftIcon: AnimatedIconComponent = () => <Text testID="leftIcon" />
 
@@ -285,6 +298,24 @@ describe('FilledTextInput', () => {
     })
   })
 
+  it.each([false, true])(
+    'takes a missing text as an empty one, with numeric %s',
+    numeric => {
+      // As untyped data can hand over:
+      const missing = (undefined as unknown) as string
+      render(
+        <FilledTextInput
+          maxLength={5}
+          numeric={numeric}
+          testID="field"
+          value={missing}
+        />
+      )
+      expect(shown()).toBe('')
+      expect(screen.getByText('5')).toBeTruthy()
+    }
+  )
+
   describe('numbers', () => {
     const typeAll = (texts: string[]): string[] =>
       texts.map(text => {
@@ -337,7 +368,9 @@ describe('FilledTextInput', () => {
       type('1.23')
       type('1.234')
       type('1.235')
-      expect(shown()).toBe('1.23')
+      // KNOWN: the screen gets the number from before the cut, so the two
+      // differ by the decimals the field does not show.
+      expect([held, shown()]).toEqual(['1.235', '1.23'])
       expect(mockCommand.mock.calls).toEqual([
         [2, '1.23', 4, 4],
         [3, '1.23', 4, 4]
@@ -439,6 +472,37 @@ describe('FilledTextInput', () => {
       expect(row()).toEqual([undefined, '2'])
       expect(visibility(textIn(slots()[1])!)).toBe(1)
       expect(input().props.maxLength).toBe(5)
+    })
+
+    it("counts the field's own text while the screen is late", () => {
+      const lateField = (value: string): React.ReactElement => (
+        <FilledTextInput maxLength={5} value={value} testID="field" />
+      )
+      render(lateField(''))
+      type('a')
+      type('ab')
+      type('abc')
+      screen.rerender(lateField('a'))
+      expect(row()).toEqual([undefined, '2'])
+    })
+
+    it('skips the fade out only when the field goes with its message', () => {
+      const removed = jest.spyOn(
+        LayoutAnimationConfig.prototype,
+        'componentWillUnmount'
+      )
+      render(<Screen error="bad" maxLength={5} />)
+      const rowConfig = screen
+        .UNSAFE_getAllByType(LayoutAnimationConfig)
+        .find(config => config.findAllByProps({ children: 'bad' }).length > 0)
+      expect(rowConfig?.props.skipExiting).toBe(true)
+      screen.rerender(<Screen error="worse" maxLength={5} />)
+      screen.rerender(<Screen />)
+      expect(removed).not.toHaveBeenCalled()
+      screen.unmount()
+      // The row's, and the spinner's slot's:
+      expect(removed).toHaveBeenCalledTimes(2)
+      removed.mockRestore()
     })
 
     it.each([false, true])(
@@ -685,6 +749,22 @@ describe('FilledTextInput', () => {
       expect(all[0].label).toEqual({ opacity: 1, size: raised })
     })
 
+    it('fades the label in when the end of the focus is heard after a blur', () => {
+      const { raised } = labelSizes()
+      render(<Screen {...full} />)
+      const waiting: Array<() => void> = []
+      mockWaiting.current = waiting
+      focus()
+      advance(400)
+      blur()
+      mockWaiting.current = undefined
+      expect(waiting).toHaveLength(1)
+      act(waiting[0])
+      advance(600)
+      setText('set')
+      expectFadeIn(frames(frame), raised)
+    })
+
     it('has no clear icon without clearIcon', () => {
       render(<Screen {...full} clearIcon={false} text="500" />)
       expect(frame().clear).toEqual({ size: 0, opacity: 0 })
@@ -778,8 +858,16 @@ describe('FilledTextInput', () => {
       expect(opening[0]).toBe(0)
       expect(new Set(opening).size).toBeGreaterThan(10)
       expect(last(opening)).toBe(20)
+      const slot = around(
+        screen.UNSAFE_getByType(ActivityIndicator),
+        'overflow'
+      )
       screen.rerender(<Screen />)
       expect(screen.UNSAFE_queryByType(ActivityIndicator)).toBeNull()
+      const closing = frames(() => styleOf(slot).width)
+      expect(closing[0]).toBe(20)
+      expect(new Set(closing).size).toBeGreaterThan(5)
+      expect(last(closing)).toBe(0)
     })
 
     /** Everything that moves the field, each with the frames after it. */

@@ -8,6 +8,7 @@ import * as React from 'react'
 import { LayoutChangeEvent, StyleSheet } from 'react-native'
 import Animated, {
   Easing,
+  LayoutAnimationConfig,
   ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
@@ -31,7 +32,9 @@ interface Props {
 /**
  * Makes room in a row for something that comes and goes. The slot stays
  * mounted, and moves its own width between 0 and its child's, so the row's
- * other children travel with it, while the child fades in and out.
+ * other children travel with it, while the child fades in and out. When the
+ * slot itself is removed, the child goes with it at once: a fade would keep
+ * it, and all that holds it, on screen over whatever comes next.
  */
 export const AnimatedWidthSlot = (props: Props): JSX.Element => {
   const { children, visible } = props
@@ -76,16 +79,18 @@ export const AnimatedWidthSlot = (props: Props): JSX.Element => {
   })
 
   return (
-    <Animated.View style={[styles.slot, slotStyle]}>
-      <FadeView
-        noFadeIn={isSettled}
-        style={isSettled ? styles.settledChild : styles.child}
-        visible={visible}
-        onLayout={handleLayout}
-      >
-        {children}
-      </FadeView>
-    </Animated.View>
+    <LayoutAnimationConfig skipExiting>
+      <Animated.View style={[styles.slot, slotStyle]}>
+        <FadeView
+          noFadeIn={isSettled}
+          style={isSettled ? styles.settledChild : styles.child}
+          visible={visible}
+          onLayout={handleLayout}
+        >
+          {children}
+        </FadeView>
+      </Animated.View>
+    </LayoutAnimationConfig>
   )
 }
 

@@ -276,6 +276,44 @@ describe('useTextInputSync', () => {
     expect(mockCommand).not.toHaveBeenCalled()
   })
 
+  // React Native handles all waiting events before React commits. Its own
+  // clear then has the count of the last commit, which the field refuses:
+  it('sends a clear that comes with keys still waiting to render', () => {
+    render(<Field value="" />)
+    const { onChange, onChangeText } = screen.getByTestId('input').props
+    act(() => {
+      for (const [i, text] of ['a', 'ab', 'abc'].entries()) {
+        onChange({
+          nativeEvent: {
+            eventCount: i + 1,
+            selection: { start: i + 1, end: i + 1 },
+            text
+          }
+        })
+        onChangeText(text)
+      }
+      sync.reportText('', '')
+    })
+    expect(mockCommand.mock.calls).toEqual([[3, '', 0, 0]])
+    expect(shownText()).toBe('')
+    // The field is empty now, so a second clear has nothing to send:
+    clear()
+    expect(mockCommand).toHaveBeenCalledTimes(1)
+  })
+
+  it('clears by the text prop when the tree holds a letter already', () => {
+    render(<Field value="" />)
+    report('a')
+    const { onChange, onChangeText } = screen.getByTestId('input').props
+    act(() => {
+      onChange({ nativeEvent: { eventCount: 2, text: 'ab' } })
+      onChangeText('ab')
+      sync.reportText('', '')
+    })
+    expect(shownText()).toBe('')
+    expect(mockCommand).not.toHaveBeenCalled()
+  })
+
   it('clears while the parent is one text behind, as the slow screen is', () => {
     render(<Field value="" />)
     report('a')
@@ -341,6 +379,30 @@ describe('useTextInputSync', () => {
     expect(shownText()).toBe('')
     parentGives('other')
     expect(shownText()).toBe('other')
+  })
+
+  describe('a text typed twice, of which the parent showed one', () => {
+    beforeEach(() => {
+      render(<Field value="" />)
+      for (const text of ['a', '', 'a']) report(text)
+      parentGives('a')
+    })
+
+    it('keeps the typed text when the first was meant, and the rest comes', () => {
+      for (const text of ['', 'a']) {
+        parentGives(text)
+        expect(shownText()).toBe('a')
+      }
+    })
+
+    // KNOWN LIMIT. Up to here this is the same as above, so the text of a
+    // parent that meant the second one is taken for a late echo.
+    it("keeps it too when the second was meant, and the '' is the parent's own", () => {
+      parentGives('')
+      expect(shownText()).toBe('a')
+      parentGives('other')
+      expect(shownText()).toBe('other')
+    })
   })
 
   it('stays on the typed text with a parent always two renders behind', () => {
@@ -547,6 +609,74 @@ describe('typing on a slow screen, against a model of the native field', () => {
   it('keeps every letter', () => {
     for (let seed = 1; seed <= 200; ++seed) {
       expect(typeOnSlowScreen(seed)).toBe('abcdefghijkl')
+    }
+  })
+})
+
+/**
+ * The same native field, whose clear icon is tapped among the keys. JavaScript
+ * handles several events before React commits, as on a busy thread. Gives the
+ * text of the native field, and the one the app was told last.
+ */
+function clearOnBusyScreen(seed: number): [string, string] {
+  let state = seed
+  const random = (limit: number): number => {
+    state = (state * 1103515245 + 12345) % 2147483648
+    return Math.floor((state / 2147483648) * limit)
+  }
+  const letters = 'abcdefgh'.split('')
+  const native = { text: '', count: 0 }
+  /** A write, which the field refuses when its count is behind. */
+  const write = (count: number, text: string): void => {
+    if (count >= native.count) native.text = text
+  }
+  const js = { count: 0, committed: 0, tree: '' }
+  const events: Array<{ text: string; count: number } | 'clear'> = []
+  let told = ''
+
+  const view = render(<Field value="" />)
+  while (letters.length + events.length > 0) {
+    if (random(2) === 0 && letters.length > 0) {
+      native.text += letters.shift()
+      native.count += 1
+      events.push({ ...native })
+      if (random(4) === 0) events.push('clear')
+    } else if (events.length > 0) {
+      const batch = events.splice(0, 1 + random(events.length))
+      const { onChange, onChangeText } = view.getByTestId('input').props
+      mockCommand.mockClear()
+      act(() => {
+        for (const event of batch) {
+          if (event === 'clear') {
+            write(js.committed, '')
+            sync.reportText('', '')
+            told = ''
+            continue
+          }
+          const { count, text } = event
+          js.count = count
+          onChange({ nativeEvent: { eventCount: count, text } })
+          onChangeText(text)
+          told = text
+        }
+      })
+      for (const [count, text] of mockCommand.mock.calls)
+        write(count as number, text as string)
+      js.committed = js.count
+      const text = sync.textProps.defaultValue
+      if (text !== js.tree) write(js.count, text)
+      js.tree = text
+    }
+  }
+  view.unmount()
+  return [native.text, told]
+}
+
+describe('clearing on a busy screen, against a model of the native field', () => {
+  it('leaves the field with the text the app was told', () => {
+    for (let seed = 1; seed <= 300; ++seed) {
+      const [field, told] = clearOnBusyScreen(seed)
+      expect(`${seed} ${field}`).toBe(`${seed} ${told}`)
     }
   })
 })

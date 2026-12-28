@@ -18,13 +18,13 @@ import {
 import Animated, {
   interpolate,
   interpolateColor,
+  LayoutAnimationConfig,
   runOnJS,
   SharedValue,
   useAnimatedRef,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
-  withDelay,
   withTiming
 } from 'react-native-reanimated'
 
@@ -38,7 +38,6 @@ import {
   isValidInput
 } from '../../locales/intl'
 import { AnimatedWidthSlot } from '../common/AnimatedWidthSlot'
-import { DEFAULT_ANIMATION_DURATION_MS } from '../common/EdgeAnim'
 import { EdgeTouchableWithoutFeedback } from '../common/EdgeTouchableWithoutFeedback'
 import { FadeView } from '../common/FadeView'
 import { UnscaledText } from '../common/UnscaledText'
@@ -51,7 +50,7 @@ import {
 } from '../icons/ThemedIcons'
 import { useTheme } from '../services/ThemeContext'
 import { EdgeText } from './EdgeText'
-import { getTextInputTiming } from './textInputMotion'
+import { getTextInputTiming, withFocusLoss } from './textInputMotion'
 
 const AnimatedTextInput = Animated.createAnimatedComponent(UnscaledTextInput)
 const isAndroid = Platform.OS === 'android'
@@ -188,10 +187,12 @@ export const FilledTextInput = React.forwardRef<
   const hasIcon = LeftIcon != null
 
   const displayValue = React.useMemo(() => {
-    if (numeric === true && value !== '') {
-      return formatNumberInput(value, { minDecimals, maxDecimals })
+    // Untyped data can hand over a missing value, whatever the props say:
+    const text = value ?? ''
+    if (numeric === true && text !== '') {
+      return formatNumberInput(text, { minDecimals, maxDecimals })
     }
-    return value
+    return text
   }, [maxDecimals, minDecimals, numeric, value])
 
   const spaceStyle = useSpaceStyle(spaceProps)
@@ -245,14 +246,10 @@ export const FilledTextInput = React.forwardRef<
   // Animates between 0 and 1 based on focus:
   const focusAnimation = useSharedValue(0)
 
-  // A delayed focus animation is required for closing the top border when
-  // animating everything back to their original positions.
-  const animationDelay = 0.4 * DEFAULT_ANIMATION_DURATION_MS
-
   // Whether the focus alone holds the label at its raised place:
   const isFocusedRef = React.useRef(false)
   const [isRaisedByFocus, setIsRaisedByFocus] = React.useState(false)
-  const handleFocusEnd = useHandler(() => {
+  const handleFocusAnimationEnd = useHandler(() => {
     // The call can arrive after a blur:
     if (isFocusedRef.current) setIsRaisedByFocus(true)
   })
@@ -260,12 +257,7 @@ export const FilledTextInput = React.forwardRef<
   const handleBlur = useHandler(() => {
     isFocusedRef.current = false
     setIsRaisedByFocus(false)
-    const timing = getTextInputTiming()
-    focusAnimation.value = withDelay(
-      animationDelay,
-      withTiming(0, timing),
-      timing.reduceMotion
-    )
+    focusAnimation.value = withFocusLoss()
     if (onBlur != null) onBlur()
   })
 
@@ -297,7 +289,7 @@ export const FilledTextInput = React.forwardRef<
     isFocusedRef.current = true
     focusAnimation.value = withTiming(1, getTextInputTiming(), finished => {
       'worklet'
-      if (finished === true) runOnJS(handleFocusEnd)()
+      if (finished === true) runOnJS(handleFocusAnimationEnd)()
     })
     if (onFocus != null) onFocus()
   })
@@ -323,8 +315,8 @@ export const FilledTextInput = React.forwardRef<
     Math.max(focusAnimation.value, labelTextProgress.value)
   )
 
-  // The label, the prefix and the side icons make way for the focus, and for a
-  // text in a field without focus:
+  // The side icons, the prefix and the line of text make way for the focus, and
+  // for a text in a field without focus:
   const usedProgress = useDerivedValue(() =>
     Math.max(focusAnimation.value, textProgress.value)
   )
@@ -447,11 +439,9 @@ export const FilledTextInput = React.forwardRef<
             {suffix == null ? null : <SuffixText>{suffix}</SuffixText>}
           </InnerContainer>
 
-          <SpinnerContainer>
-            <AnimatedWidthSlot visible={showSpinner}>
-              <ActivityIndicator />
-            </AnimatedWidthSlot>
-          </SpinnerContainer>
+          <AnimatedWidthSlot visible={showSpinner}>
+            <ActivityIndicator />
+          </AnimatedWidthSlot>
           {secureTextEntry ? (
             <TouchContainer
               extendTappable="leftOnly"
@@ -476,19 +466,21 @@ export const FilledTextInput = React.forwardRef<
           </TouchContainer>
         </Container>
       </EdgeTouchableWithoutFeedback>
-      <MessagesContainer
-        noLayoutFlow={charactersLeft === ''}
-        pointerEvents="none"
-      >
-        <MessageSlot>
-          <FadingMessage
-            danger={error != null}
-            numberOfLines={2}
-            text={valid ?? error ?? ''}
-          />
-        </MessageSlot>
-        <Message>{charactersLeft}</Message>
-      </MessagesContainer>
+      <LayoutAnimationConfig skipExiting>
+        <MessagesContainer
+          noLayoutFlow={charactersLeft === ''}
+          pointerEvents="none"
+        >
+          <MessageSlot>
+            <FadingMessage
+              danger={error != null}
+              numberOfLines={2}
+              text={valid ?? error ?? ''}
+            />
+          </MessageSlot>
+          <Message>{charactersLeft}</Message>
+        </MessagesContainer>
+      </LayoutAnimationConfig>
     </View>
   )
 })
@@ -579,7 +571,7 @@ const EyeGlyph = (props: EyeGlyphProps): JSX.Element => {
     <Animated.View
       accessibilityElementsHidden={!isShown}
       importantForAccessibility={isShown ? 'auto' : 'no-hide-descendants'}
-      style={isStacked ? [StyleSheet.absoluteFill, style] : style}
+      style={[isStacked ? StyleSheet.absoluteFill : null, style]}
     >
       {children}
     </Animated.View>
@@ -691,12 +683,6 @@ const TouchContainer = styled(TouchableOpacity)<{
 const EyeContainer = styled(View)(theme => ({
   paddingHorizontal: theme.rem(0.25)
 }))
-
-/** Gives the spinner's slot the height of the row. */
-const SpinnerContainer = styled(View)({
-  alignSelf: 'stretch',
-  flexDirection: 'row'
-})
 
 const SideContainer = styled(Animated.View)<{
   fade?: SharedValue<number>
@@ -897,11 +883,9 @@ const MessagesContainer = styled(Animated.View)<{ noLayoutFlow?: boolean }>(
     },
     props.noLayoutFlow
       ? {
-          // HACK: If this field has a potential error message, counter-act the
-          // layout flow to avoid the effect of the error message's appearance
-          // pushing components below the this text field down.
-          // If there's a counter, this field is already taking up the maximum
-          // amount of vertical space, so the above is not an issue.
+          // HACK: The row is always mounted, message or not. Without a count it
+          // takes no room: a message shows over the margin below this field.
+          // With a count, the row keeps its height, message or not.
           marginBottom: -theme.rem(2)
         }
       : {}

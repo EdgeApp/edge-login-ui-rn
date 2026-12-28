@@ -2,7 +2,10 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import * as React from 'react'
 import { Text } from 'react-native'
-import Animated, { getAnimatedStyle } from 'react-native-reanimated'
+import Animated, {
+  getAnimatedStyle,
+  LayoutAnimationConfig
+} from 'react-native-reanimated'
 
 import { AnimatedWidthSlot } from '../../components/common/AnimatedWidthSlot'
 
@@ -102,6 +105,30 @@ describe('AnimatedWidthSlot', () => {
     const moving = (all: Frame[], end: number): number =>
       all.findIndex(frame => frame.width === end)
     expect(moving(closing, 0)).toBeLessThan(moving(opening, WIDTH))
+  })
+
+  // Reanimated skips the exit of everything inside a `LayoutAnimationConfig`
+  // that is removed itself. The fade of a child that leaves by itself stays:
+  it('skips the fade only when the slot goes with its child', () => {
+    const removed = jest.spyOn(
+      LayoutAnimationConfig.prototype,
+      'componentWillUnmount'
+    )
+    render(<Row visible />)
+    const config = screen.UNSAFE_getByType(LayoutAnimationConfig)
+    expect(config.props.skipExiting).toBe(true)
+    const fading = config
+      .findAllByType(Animated.View)
+      .filter(view => view.props.exiting != null)
+    expect(fading).toHaveLength(1)
+
+    show(false)
+    expect(screen.queryByText('child')).toBeNull()
+    expect(removed).not.toHaveBeenCalled()
+    show(true)
+    screen.unmount()
+    expect(removed).toHaveBeenCalledTimes(1)
+    removed.mockRestore()
   })
 
   it('is open from the first frame when it mounts that way', () => {

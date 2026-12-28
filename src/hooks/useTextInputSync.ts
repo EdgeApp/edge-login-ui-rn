@@ -37,8 +37,13 @@ export interface TextInputSync {
   /** 0 when empty, 1 with text, moved with withTiming. For animations only. */
   textProgress: SharedValue<number>
   /**
-   * The native field reported `raw`, and it should show `shown`. Call this
-   * before `onChangeText`.
+   * The native field reported `raw`, or was just cleared, which is a `raw` of
+   * ''. It should show `shown`. Call this before `onChangeText`, and inside
+   * the change event itself, never after an `await`: `TextInput` stores the
+   * event's count right after it, and React Native writes a text only when
+   * its count is the native field's own. In one commit the two belong
+   * together. Later, this text could go out with the count of a newer key,
+   * and overwrite that key.
    */
   reportText: (raw: string, shown: string) => void
 }
@@ -53,6 +58,9 @@ interface TextInputCommands {
     end: number
   ) => void
 }
+
+/** Leaves the cursor where it is: no place in a text, on either platform. */
+const KEEP_CURSOR = -1
 
 const Commands = codegenNativeCommands<TextInputCommands>({
   supportedCommands: ['setTextAndSelection']
@@ -71,12 +79,15 @@ interface FieldText {
  *
  * The field keeps its own text. `defaultValue` is the hook's text, never the
  * parent's `value`, so a parent that renders late cannot put an older text
- * back. The parent's `value` is written only when it is a text the field did
- * not report, which means the parent set it itself.
+ * back. A new `value` is written unless it is a text the field reported and
+ * still waits to see from the parent. Any other is the parent's own.
  *
  * Two limits, where one case looks the same as another:
  * - A parent that skipped some of the typed texts, then sets one of those
- *   itself, is taken to pass it on late. The field shows its next text.
+ *   itself, is taken to pass it on late. The field shows its next text. This
+ *   includes a text typed twice, of which the parent showed one: it may be the
+ *   first, with the texts in between still to come. Neither a pause nor a blur
+ *   tells the two apart, since a slow parent can be late after both.
  * - A parent that both reformats the text and renders behind newer typing
  *   shows its older text until its next one. A parent that sets its state in
  *   the change event does not lag.
@@ -102,10 +113,13 @@ export function useTextInputSync(
   const waitingTexts = React.useRef<string[]>([])
   // The parent's latest `value` that was dealt with:
   const parentText = React.useRef(value)
-  // From the latest change event:
-  const lastEvent = React.useRef<{ count: number; selectionEnd?: number }>({
-    count: 0
-  })
+  // From the latest change event, but `text` is what the native field holds
+  // once it has taken every write:
+  const lastEvent = React.useRef<{
+    count: number
+    selectionEnd?: number
+    text: string
+  }>({ count: 0, text: value })
 
   // The `defaultValue` of the last commit, which is what the tree holds:
   const treeText = React.useRef(value)
@@ -129,6 +143,7 @@ export function useTextInputSync(
 
     // The parent set its own text:
     lastText.current = value
+    lastEvent.current.text = value
     parentText.current = value
     waitingTexts.current = []
     followText(value)
@@ -144,7 +159,11 @@ export function useTextInputSync(
     } = event.nativeEvent as typeof event.nativeEvent & {
       selection?: { start: number; end: number }
     }
-    lastEvent.current = { count: eventCount, selectionEnd: selection?.end }
+    lastEvent.current = {
+      count: eventCount,
+      selectionEnd: selection?.end,
+      text: event.nativeEvent.text
+    }
   })
 
   const getText = useHandler(() => lastText.current)
@@ -157,19 +176,23 @@ export function useTextInputSync(
     followText(shown)
     setFieldText({ text: shown, reports: reports.current })
 
+    // A clear is not enough by itself while keys wait to render: it carries
+    // the count of the last commit, and the native field refuses it.
+    const { count, selectionEnd, text } = lastEvent.current
+    lastEvent.current.text = shown
+
     // React Native drops a `text` prop its tree already holds, so that one
     // is sent as a command:
     if (
-      shown !== raw &&
+      (shown !== raw || shown !== text) &&
       shown === treeText.current &&
       inputRef.current != null
     ) {
-      const { count, selectionEnd } = lastEvent.current
       // The same distance from the end of the text:
       const cursor =
         selectionEnd == null
-          ? -1
-          : Math.max(0, shown.length - (raw.length - selectionEnd))
+          ? KEEP_CURSOR
+          : Math.max(0, shown.length - (text.length - selectionEnd))
       Commands.setTextAndSelection(
         (inputRef.current as unknown) as HostInstance,
         count,

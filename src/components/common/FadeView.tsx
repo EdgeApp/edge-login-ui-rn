@@ -43,7 +43,9 @@ const exit: Anim = {
 
 /**
  * Fades its children in and out in their place, under Reduce Motion too.
- * Safe for what can appear while the keyboard opens.
+ * Safe for what can appear while the keyboard opens. The fade out also plays
+ * when something around this is removed. Where it should not, put Reanimated's
+ * `LayoutAnimationConfig` with `skipExiting` around a parent that stays.
  */
 export const FadeView = (props: Props): JSX.Element => {
   const { style, visible, ...rest } = props
