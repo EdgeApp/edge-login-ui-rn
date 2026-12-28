@@ -35,6 +35,13 @@
         "@typescript-eslint/restrict-template-expressions": "off",
         "@typescript-eslint/strict-boolean-expressions": "off"
       }
+    },
+    {
+      "files": ["src/__tests__/**"],
+      "rules": {
+        "@typescript-eslint/no-floating-promises": "off",
+        "@typescript-eslint/no-non-null-assertion": "off"
+      }
     }
   ],
   "settings": {
