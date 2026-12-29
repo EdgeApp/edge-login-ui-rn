@@ -88,6 +88,7 @@ const TosComponent = (props: Props) => {
               value={termValues[index]}
               numberOfLines={0}
               disableFontScaling
+              testID={`newAccountTos.termCheckbox.${index}`}
               onChange={(value: boolean) => handleStatusChange(index, value)}
               marginRem={[0, 0, 1.33, 0]}
             >
@@ -116,6 +117,7 @@ const TosComponent = (props: Props) => {
           <SceneButtons
             primary={{
               label: lstrings.confirm,
+              testID: 'newAccountTos.confirmButton',
               onPress: onNext
             }}
           />

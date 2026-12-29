@@ -70,7 +70,11 @@ const AccountReviewComponent = (props: Props) => {
       </ScrollView>
       <SceneButtons
         absolute
-        primary={{ label: lstrings.create, onPress: onNext }}
+        primary={{
+          label: lstrings.create,
+          testID: 'newAccountReview.createButton',
+          onPress: onNext
+        }}
         animDistanceStart={50}
       />
     </ThemedScene>

@@ -149,6 +149,7 @@ const ChangePasswordSceneComponent = ({
           secureTextEntry
           returnKeyType="next"
           placeholder={lstrings.password}
+          testID="changePassword.passwordInput"
           onChangeText={setPassword}
           onSubmitEditing={handleSubmitPasswordField}
           clearIcon
@@ -164,6 +165,7 @@ const ChangePasswordSceneComponent = ({
           secureTextEntry
           returnKeyType="done"
           placeholder={lstrings.confirm_password}
+          testID="changePassword.confirmPasswordInput"
           onChangeText={setConfirmPassword}
           onSubmitEditing={handleNext}
           clearIcon
@@ -173,6 +175,7 @@ const ChangePasswordSceneComponent = ({
       <SceneButtons
         primary={{
           label: mainButtonLabel,
+          testID: 'changePassword.nextButton',
           disabled: isNextButtonDisabled || confirmPassword === '',
           onPress: handleNext,
           spinner

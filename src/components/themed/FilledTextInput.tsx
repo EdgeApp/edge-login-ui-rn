@@ -356,7 +356,7 @@ export const FilledTextInput = React.forwardRef<
               maxDecimals={maxDecimals}
               multiline={multiline}
               selectionColor={theme.textInputSelectionColor}
-              testID={`${testID}.textInput`}
+              testID={testID == null ? undefined : `${testID}.textInput`}
               textAlignVertical="top"
               textsizeRem={textsizeRem}
               scale={scale}
@@ -381,7 +381,7 @@ export const FilledTextInput = React.forwardRef<
           {secureTextEntry ? (
             <TouchContainer
               extendTappable="leftOnly"
-              testID={`${testID}.eyeIcon`}
+              testID={testID == null ? undefined : `${testID}.eyeIcon`}
               onPress={handleHidePassword}
             >
               <IconContainer>
@@ -398,7 +398,7 @@ export const FilledTextInput = React.forwardRef<
             extendTappable={secureTextEntry ? 'rightOnly' : 'full'}
             accessible
             onPress={handleClearPress}
-            testID={`${testID}.clearIcon`}
+            testID={testID == null ? undefined : `${testID}.clearIcon`}
           >
             <SideContainer scale={rightIconSize}>
               <CloseIconAnimated color={iconColor} size={rightIconSize} />

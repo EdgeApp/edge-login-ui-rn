@@ -309,6 +309,7 @@ export function OtpErrorScene(props: Props): React.ReactElement {
             <EdgeButton
               disabled={code === ''}
               label={lstrings.otp_approve_verify_button}
+              testID="otpError.verifyButton"
               layout="column"
               // Clear the field's error message, which takes no layout space:
               marginRem={[2, 0.5, 0.5]}
@@ -340,6 +341,7 @@ export function OtpErrorScene(props: Props): React.ReactElement {
                 <Paragraph>{lstrings.otp_approve_qr_body}</Paragraph>
                 <EdgeButton
                   label={lstrings.otp_approve_show_qr}
+                  testID="otpError.showQrButton"
                   layout="column"
                   marginRem={0.5}
                   type="secondary"
@@ -363,6 +365,7 @@ export function OtpErrorScene(props: Props): React.ReactElement {
         ) : resetToken != null ? (
           <EdgeButton
             label={lstrings.disable_otp_button_two}
+            testID="otpError.disableOtpButton"
             layout="column"
             marginRem={[1, 0.5, 0.5]}
             type="secondary"
@@ -373,6 +376,7 @@ export function OtpErrorScene(props: Props): React.ReactElement {
         <View style={styles.footer}>
           <EdgeButton
             label={lstrings.otp_approve_contact_support}
+            testID="otpError.contactSupportButton"
             type="tertiary"
             onPress={handleContactSupport}
           />

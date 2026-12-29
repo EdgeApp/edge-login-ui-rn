@@ -98,6 +98,7 @@ export const NewAccountWelcomeScene = (props: Props) => {
         <View style={styles.actions}>
           <MainButton
             label={lstrings.get_started}
+            testID="newAccountWelcome.getStartedButton"
             type={buttonType}
             onPress={handleDone}
           />

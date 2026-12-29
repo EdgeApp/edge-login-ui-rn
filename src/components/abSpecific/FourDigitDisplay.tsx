@@ -20,26 +20,40 @@ export function FourDigitDisplay(props: Props): JSX.Element {
     <View style={styles.container}>
       <View style={styles.interactiveContainer}>
         {spinner ? (
-          <ActivityIndicator color={theme.primaryText} size="large" />
+          <ActivityIndicator
+            color={theme.primaryText}
+            size="large"
+            testID="pinLogin.spinner"
+          />
         ) : (
-          <View style={styles.dotContainer}>
-            <View
-              style={pin.length > 0 ? styles.circleSelected : styles.circle}
-            />
-            <View
-              style={pin.length > 1 ? styles.circleSelected : styles.circle}
-            />
-            <View
-              style={pin.length > 2 ? styles.circleSelected : styles.circle}
-            />
-            <View
-              style={pin.length > 3 ? styles.circleSelected : styles.circle}
-            />
+          <View
+            collapsable={false}
+            style={styles.dotContainer}
+            testID="pinLogin.pinDotList"
+          >
+            {[0, 1, 2, 3].map(index => (
+              <View
+                key={index}
+                collapsable={false}
+                style={
+                  pin.length > index ? styles.circleSelected : styles.circle
+                }
+                testID={
+                  pin.length > index
+                    ? `pinLogin.pinDot.${index}.filled`
+                    : `pinLogin.pinDot.${index}`
+                }
+              />
+            ))}
           </View>
         )}
       </View>
       <View style={styles.errorContainer}>
-        <UnscaledText style={styles.errorText} numberOfLines={2}>
+        <UnscaledText
+          style={styles.errorText}
+          numberOfLines={2}
+          testID="pinLogin.errorText"
+        >
           {error}
         </UnscaledText>
       </View>

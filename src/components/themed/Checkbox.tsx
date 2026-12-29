@@ -18,6 +18,7 @@ interface Props {
   marginRem?: number[] | number
   onChange: (value: boolean) => void
   disableFontScaling?: boolean
+  testID?: string
 }
 
 const CheckboxComponent = ({
@@ -30,6 +31,7 @@ const CheckboxComponent = ({
   ellipsizeMode,
   numberOfLines,
   disableFontScaling = false,
+  testID,
   theme
 }: Props & ThemeProps) => {
   const styles = getStyles(theme)
@@ -37,6 +39,8 @@ const CheckboxComponent = ({
 
   return (
     <EdgeTouchableWithoutFeedback
+      accessibilityState={{ checked: value, disabled: disabled === true }}
+      testID={testID}
       onPress={() => onChange(!value)}
       disabled={disabled}
     >

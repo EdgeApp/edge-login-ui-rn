@@ -244,6 +244,7 @@ export const ChangeUsernameComponent = (props: Props) => {
             autoCorrect={false}
             autoFocus
             placeholder={lstrings.username}
+            testID="newAccountUsername.usernameInput"
             onChangeText={handleChangeText}
             onSubmitEditing={handleNext}
             returnKeyType="next"
@@ -257,6 +258,7 @@ export const ChangeUsernameComponent = (props: Props) => {
         <SceneButtons
           primary={{
             label: lstrings.next_label,
+            testID: 'newAccountUsername.nextButton',
             onPress: handleNext,
             disabled: isNextDisabled
           }}

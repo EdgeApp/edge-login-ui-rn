@@ -97,6 +97,7 @@ const ChangePinSceneComponent = ({
         absolute
         primary={{
           label: mainButtonLabel,
+          testID: 'changePin.nextButton',
           onPress: handlePress,
           disabled: !isValidPin
         }}

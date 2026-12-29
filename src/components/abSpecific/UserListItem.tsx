@@ -16,10 +16,14 @@ interface Props {
   onClick: (userInfo: LoginUserInfo) => void
   onDelete: (userInfo: LoginUserInfo) => void
   onLayout: (event: LayoutChangeEvent) => void
+
+  // Identifies the row itself. The username text gets `${testID}.usernameText`.
+  // The delete icon keeps its own username-based id.
+  testID?: string
 }
 
 export function UserListItem(props: Props) {
-  const { userInfo, onClick, onDelete, onLayout } = props
+  const { userInfo, onClick, onDelete, onLayout, testID } = props
   const theme = useTheme()
   const styles = getStyles(theme)
 
@@ -42,10 +46,16 @@ export function UserListItem(props: Props) {
     <EdgeTouchableOpacity
       accessible={false}
       style={styles.container}
+      testID={testID}
       onPress={handlePress}
       onLayout={onLayout}
     >
-      <EdgeText accessible style={styles.text} numberOfLines={2}>
+      <EdgeText
+        accessible
+        style={styles.text}
+        numberOfLines={2}
+        testID={testID == null ? undefined : `${testID}.usernameText`}
+      >
         {username}
       </EdgeText>
       <EdgeTouchableOpacity
