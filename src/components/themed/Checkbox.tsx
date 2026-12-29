@@ -39,6 +39,7 @@ const CheckboxComponent = ({
 
   return (
     <EdgeTouchableWithoutFeedback
+      accessibilityState={{ checked: value, disabled: disabled === true }}
       testID={testID}
       onPress={() => onChange(!value)}
       disabled={disabled}

@@ -244,6 +244,7 @@ export const ChangeUsernameComponent = (props: Props) => {
             autoCorrect={false}
             autoFocus
             placeholder={lstrings.username}
+            testID="newAccountUsername.usernameInput"
             onChangeText={handleChangeText}
             onSubmitEditing={handleNext}
             returnKeyType="next"
