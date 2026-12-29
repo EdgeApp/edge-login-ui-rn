@@ -31,4 +31,5 @@
 + (BOOL) saveBiometryStateForKey:(NSString *)key;
 + (void) clearBiometryStateForKey:(NSString *)key;
 + (BOOL) hasValidKeychainString:(NSString *)key error:(NSError **)error;
++ (BOOL) hasUntrackedKeychainString:(NSString *)key error:(NSError **)error;
 @end

@@ -66,8 +66,10 @@ RCT_REMAP_METHOD(clearKeychain, clearKeychain:(NSString *)key
                  resolver:(RCTPromiseResolveBlock)resolve
                  rejecter:(RCTPromiseRejectBlock)reject)
 {
-    [AbcKeychain setKeychainData:nil key:key authenticated:YES];
-    [AbcKeychain clearBiometryStateForKey:key];
+    // The state stays for as long as the secret does:
+    if ([AbcKeychain setKeychainData:nil key:key authenticated:YES]) {
+        [AbcKeychain clearBiometryStateForKey:key];
+    }
     resolve(nil);
 }
 
@@ -82,6 +84,19 @@ RCT_REMAP_METHOD(hasValidKeychainString, hasValidKeychainString:(NSString *)key
         return;
     }
     resolve(@(valid));
+}
+
+RCT_REMAP_METHOD(hasUntrackedKeychainString, hasUntrackedKeychainString:(NSString *)key
+                 resolver:(RCTPromiseResolveBlock)resolve
+                 rejecter:(RCTPromiseRejectBlock)reject)
+{
+    NSError *error = nil;
+    BOOL untracked = [AbcKeychain hasUntrackedKeychainString:key error:&error];
+    if (error) {
+        reject(@"keychain_error", error.localizedDescription, error);
+        return;
+    }
+    resolve(@(untracked));
 }
 
 RCT_REMAP_METHOD(authenticateTouchID, authenticateTouchID:(NSString *) promptString

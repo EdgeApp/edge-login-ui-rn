@@ -33,11 +33,18 @@ Both platforms expose `hasValidKeychainString`, which reports whether a saved lo
 
 **iOS:** the login key is a keychain item with no biometric access control, and Face ID or Touch ID is a separate prompt. Saving a login also saves the LocalAuthentication domain state next to it, and the check later compares that value with the current one. This enforcement lives in app logic: the item itself is not bound to the enrollment.
 
-A login saved before this check existed has no saved domain state on iOS. It counts as invalid, and each existing iOS user logs in once with a PIN, password, or QR code after the update. The OS can also change the domain state across a major iOS update, which costs the user one trusted login.
+A login saved before this check existed has no saved domain state on iOS. What happens to it after the update depends on the account:
+
+- An account with a username logs in once with a PIN, password, or QR code, and biometric login then returns.
+- An account without a username keeps biometric login. Its next login, biometric or not, saves the domain state, and the policy above applies from then on.
+
+`hasUntrackedKeychainString` tells a missing state apart from a changed one, and `isBiometricKeyValid` in `src/keychain.ts` applies this rule. A changed state turns biometric login off for both kinds of account. The OS can also change the domain state across a major iOS update, which costs the user one trusted login.
+
+A saved state stays in place for as long as its login does. If a save finds no current state, or if a login cannot be deleted, the earlier state is kept.
 
 ## When a login is saved
 
-A login with a PIN, password, QR code, or account recovery saves the login again for the device's current enrollment. Creating an account and turning biometric login on in settings do the same. A biometric login saves it again only while the check still passes.
+A login with a PIN, password, QR code, or account recovery saves the login again for the device's current enrollment. Creating an account and turning biometric login on in settings do the same. A biometric login saves it again only while the check still passes, which includes the first login of an iOS account without a username after the update.
 
 A host app that passes the `fastLogin` prop saves the login itself. It must call `refreshTouchId` as soon as it has the account, since biometric login does not come back until that call finishes.
 

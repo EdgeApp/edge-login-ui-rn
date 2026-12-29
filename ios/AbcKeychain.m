@@ -250,13 +250,15 @@
 }
 
 // Returns NO if there is no current state to save, or if saving it fails.
+// Either way, an earlier saved state stays in place.
 + (BOOL) saveBiometryStateForKey:(NSString *)key;
 {
   NSData *state = [AbcKeychain currentBiometryState];
-  BOOL saved = [AbcKeychain setKeychainData:state
-                                        key:[AbcKeychain biometryStateKey:key]
-                              authenticated:YES];
-  return state != nil && saved;
+  if (state == nil) return NO; // Passing nil data would delete the item
+
+  return [AbcKeychain setKeychainData:state
+                                  key:[AbcKeychain biometryStateKey:key]
+                        authenticated:YES];
 }
 
 + (void) clearBiometryStateForKey:(NSString *)key;
@@ -279,8 +281,9 @@
   return NO;
 }
 
-// A secret with no saved state was written before this check existed, so it
-// needs a trusted login. Saving a secret records the current enrollment.
+// A secret with no saved state was written before this check existed, and does
+// not count as valid here. isBiometricKeyValid in src/keychain.ts decides which
+// accounts may still use one. Saving a secret records the current enrollment.
 // See refreshTouchId and enableTouchId in src/keychain.ts for when that runs.
 + (BOOL) hasValidKeychainString:(NSString *)key error:(NSError **)error;
 {
@@ -291,6 +294,22 @@
 
   NSData *currentState = [AbcKeychain currentBiometryState];
   return currentState != nil && [currentState isEqualToData:savedState];
+}
+
+// Returns YES only for a secret that was written before the enrollment state
+// was saved beside it. A changed state or a keychain error returns NO.
+// isBiometricKeyValid in src/keychain.ts decides which accounts may use one.
++ (BOOL) hasUntrackedKeychainString:(NSString *)key error:(NSError **)error;
+{
+  if (![AbcKeychain hasKeychainItem:key error:error]) return NO;
+
+  NSError *stateError = nil;
+  BOOL hasState = [AbcKeychain hasKeychainItem:[AbcKeychain biometryStateKey:key] error:&stateError];
+  if (stateError) {
+    if (error) *error = stateError;
+    return NO;
+  }
+  return !hasState;
 }
 #endif
 

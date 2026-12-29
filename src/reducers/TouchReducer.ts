@@ -6,7 +6,8 @@ export interface TouchState {
   readonly touchFile: KeychainInfo[]
   readonly biometryType: BiometryType
   /**
-   * Keychain entries the current biometric enrollment can no longer read.
+   * Keychain entries whose biometric login is off under
+   * docs/biometric-login-policy.md, or that could not be checked.
    * Always empty when `biometryType` is false, since nothing is checked then.
    */
   readonly invalidKeys: readonly string[]

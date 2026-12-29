@@ -3,7 +3,7 @@
 ## Unreleased
 
 - changed: Require a PIN, password, or QR login to restore biometric login after a biometric enrollment change.
-- changed: Existing iOS users log in once with a PIN, password, or QR before Face ID or Touch ID returns.
+- changed: Existing iOS users with a username log in once with a PIN, password, or QR before Face ID or Touch ID returns.
 - changed: Require react-native-reanimated 3.6.0 or later.
 - fixed: Hide the biometric login action on Android once a newly added fingerprint has invalidated it.
 - fixed: Turning on biometric login waits until the login is saved, and reports an error if that fails.
