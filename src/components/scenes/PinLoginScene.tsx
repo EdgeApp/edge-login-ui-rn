@@ -287,6 +287,7 @@ export function PinLoginScene(props: Props) {
         <View style={styles.innerView}>
           <FlatList
             style={styles.listView}
+            testID="pinLogin.userList"
             data={dropdownItems}
             renderItem={renderItems}
             keyExtractor={item => item.loginId}
@@ -334,6 +335,7 @@ export function PinLoginScene(props: Props) {
                 minimumFontScale={0.75}
                 numberOfLines={1}
                 style={styles.usernameText}
+                testID="pinLogin.usernameText"
               >
                 {usernameLabel}
               </UnscaledText>
@@ -361,10 +363,11 @@ export function PinLoginScene(props: Props) {
     )
   }
 
-  const renderItems = (item: { item: LoginUserInfo }) => {
+  const renderItems = (item: { item: LoginUserInfo; index: number }) => {
     return (
       <UserListItem
         userInfo={item.item}
+        testID={`pinLogin.userRow.${item.index}`}
         onClick={handleSelectUser}
         onDelete={handleDelete}
         // TODO: New dropdown visual design for this scene OR
@@ -380,6 +383,7 @@ export function PinLoginScene(props: Props) {
     if (biometryType === 'FaceID') {
       return (
         <EdgeTouchableOpacity
+          testID="pinLogin.biometricButton"
           onPress={handleBiometricId}
           disabled={isBiometricDisabled}
         >
@@ -395,6 +399,7 @@ export function PinLoginScene(props: Props) {
     if (biometryType === 'TouchID') {
       return (
         <EdgeTouchableOpacity
+          testID="pinLogin.biometricButton"
           onPress={handleBiometricId}
           disabled={isBiometricDisabled}
         >

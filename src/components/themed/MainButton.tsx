@@ -30,6 +30,8 @@ interface Props {
 
   // From EdgeButton
   layout?: 'row' | 'column' | 'solo'
+
+  testID?: string
 }
 
 /**
@@ -46,7 +48,8 @@ export function MainButton(props: Props) {
     onPress,
     type = 'primary',
     layout,
-    spinner = false
+    spinner = false,
+    testID
   } = props
 
   return (
@@ -58,6 +61,7 @@ export function MainButton(props: Props) {
       spinner={spinner}
       type={type === 'escape' ? 'tertiary' : type}
       layout={layout}
+      testID={testID}
     >
       {children}
     </EdgeButton>

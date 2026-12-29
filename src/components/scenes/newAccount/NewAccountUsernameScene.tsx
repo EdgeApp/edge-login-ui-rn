@@ -257,6 +257,7 @@ export const ChangeUsernameComponent = (props: Props) => {
         <SceneButtons
           primary={{
             label: lstrings.next_label,
+            testID: 'newAccountUsername.nextButton',
             onPress: handleNext,
             disabled: isNextDisabled
           }}

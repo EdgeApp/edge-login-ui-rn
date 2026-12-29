@@ -259,7 +259,7 @@ export const SimpleTextInput = React.forwardRef<
             disableAnimation={disableAnimation}
             focusAnimation={focusAnimation}
             selectionColor={theme.textInputSelectionColor}
-            testID={`${testID}.textInput`}
+            testID={testID == null ? undefined : `${testID}.textInput`}
             textAlignVertical="top"
             scale={scale}
             value={value}
@@ -281,7 +281,7 @@ export const SimpleTextInput = React.forwardRef<
         <EdgeTouchableOpacity
           accessible
           onPress={handleClearPress}
-          testID={`${testID}.clearIcon`}
+          testID={testID == null ? undefined : `${testID}.clearIcon`}
         >
           <SideContainer size={rightIconSize}>
             <CloseIconAnimated color={iconColor} size={rightIconSize} />

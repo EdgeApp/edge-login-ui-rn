@@ -495,11 +495,12 @@ export const PasswordLoginScene = (props: Props) => {
           scrollEventThrottle={1}
           onScroll={scrollHandler}
         >
-          {localUsers.map(userInfo => {
+          {localUsers.map((userInfo, index) => {
             return (
               <UserListItem
                 key={userInfo.loginId}
                 userInfo={userInfo}
+                testID={`passwordLogin.userRow.${index}`}
                 onClick={handleSelectUser}
                 onDelete={handleDelete}
                 onLayout={handleDropdownItemLayout}
@@ -543,6 +544,7 @@ export const PasswordLoginScene = (props: Props) => {
           <ButtonsView
             primary={{
               label: lstrings.login_button,
+              testID: 'passwordLogin.loginButton',
               onPress: handleSubmitPassword,
               disabled:
                 username.length === 0 ||
@@ -553,18 +555,23 @@ export const PasswordLoginScene = (props: Props) => {
             }}
             secondary={{
               label: lstrings.landing_create_account_button,
+              testID: 'passwordLogin.createAccountButton',
               onPress: handleCreateAccount,
               disabled: spinner
             }}
             tertiary={{
               label: lstrings.forgot_password,
+              testID: 'passwordLogin.forgotPasswordButton',
               onPress: handleForgotPassword,
               disabled: spinner
             }}
           />
         </EdgeAnim>
         <EdgeAnim enter={{ type: 'fadeInDown', distance: 80 }}>
-          <EdgeTouchableOpacity onPress={handleQrModal}>
+          <EdgeTouchableOpacity
+            testID="passwordLogin.qrButton"
+            onPress={handleQrModal}
+          >
             <AntDesignIcon
               name="qrcode"
               style={styles.qrIcon}

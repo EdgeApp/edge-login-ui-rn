@@ -170,6 +170,7 @@ export const RecoveryLoginScene = (props: SceneProps<'recoveryLogin'>) => {
       <View style={styles.buttonsContainer}>
         <MainButton
           label={lstrings.submit}
+          testID="recoveryLogin.submitButton"
           marginRem={[1, 0.5]}
           onPress={handleSubmit}
           disabled={

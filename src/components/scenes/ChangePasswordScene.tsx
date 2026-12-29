@@ -173,6 +173,7 @@ const ChangePasswordSceneComponent = ({
       <SceneButtons
         primary={{
           label: mainButtonLabel,
+          testID: 'changePassword.nextButton',
           disabled: isNextButtonDisabled || confirmPassword === '',
           onPress: handleNext,
           spinner
