@@ -1,4 +1,3 @@
-import { asMaybeChallengeError } from 'edge-core-js'
 import * as React from 'react'
 import { ActivityIndicator, View } from 'react-native'
 import { AirshipBridge, AirshipModal } from 'react-native-airship'
@@ -7,6 +6,10 @@ import { WebView, WebViewNavigation } from 'react-native-webview'
 import { lstrings } from '../../common/locales/strings'
 import { useHandler } from '../../hooks/useHandler'
 import { absoluteFill } from '../../util/absoluteFill'
+import {
+  ChallengeRetryOptions,
+  runWithChallenge
+} from '../../util/challengeRetry'
 import { EdgeTouchableOpacity } from '../common/EdgeTouchableOpacity'
 import { CloseIcon } from '../icons/ThemedIcons'
 import { Airship } from '../services/AirshipInstance'
@@ -22,30 +25,16 @@ interface Props {
  * Retries a task if the first attempt throws a challenge error,
  * and the user successfully solves the challenge.
  */
-export async function retryOnChallenge<T, C>(opts: {
-  cancelValue: C
-  saveChallenge?: (challengeId: string) => void
-  task: (challengeId: string | undefined) => Promise<T>
-}): Promise<T | C> {
-  const { cancelValue, saveChallenge, task } = opts
-
-  return await task(undefined).catch(async error => {
-    const challengeError = asMaybeChallengeError?.(error)
-    if (challengeError != null) {
-      const result = await Airship.show<boolean | undefined>(bridge => (
-        <ChallengeModal
-          bridge={bridge}
-          challengeUri={challengeError.challengeUri}
-        />
+export async function retryOnChallenge<T, C>(
+  opts: ChallengeRetryOptions<T, C>
+): Promise<T | C> {
+  return await runWithChallenge(
+    opts,
+    async challengeUri =>
+      await Airship.show<boolean | undefined>(bridge => (
+        <ChallengeModal bridge={bridge} challengeUri={challengeUri} />
       ))
-      if (result == null) return cancelValue
-      if (result) {
-        saveChallenge?.(challengeError.challengeId)
-        return await task(challengeError.challengeId)
-      }
-    }
-    throw error
-  })
+  )
 }
 
 export const ChallengeModal = (props: Props) => {

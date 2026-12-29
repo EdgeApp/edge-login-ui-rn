@@ -1,11 +1,9 @@
 import * as React from 'react'
 import { LayoutChangeEvent } from 'react-native'
 import { cacheStyles } from 'react-native-patina'
-import { sprintf } from 'sprintf-js'
 
-import { lstrings } from '../../common/locales/strings'
 import { useHandler } from '../../hooks/useHandler'
-import { LoginUserInfo } from '../../hooks/useLocalUsers'
+import { getDisplayUsername, LoginUserInfo } from '../../util/loginUsers'
 import { EdgeTouchableOpacity } from '../common/EdgeTouchableOpacity'
 import { CloseIcon } from '../icons/ThemedIcons'
 import { Theme, useTheme } from '../services/ThemeContext'
@@ -31,12 +29,7 @@ export function UserListItem(props: Props) {
     onClick(userInfo)
   })
 
-  const username =
-    userInfo.username ??
-    sprintf(
-      lstrings.guest_account_id_1s,
-      userInfo.loginId.slice(userInfo.loginId.length - 3)
-    )
+  const username = getDisplayUsername(userInfo)
 
   return (
     <EdgeTouchableOpacity

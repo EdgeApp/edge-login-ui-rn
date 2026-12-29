@@ -16,6 +16,8 @@ import { Theme, useTheme } from '../services/ThemeContext'
 interface Props {
   children?: React.ReactNode
 
+  disabled?: boolean
+
   // Called when the user presses the button.
   // If the callback returns a promise, the button will disable itself
   // and show a spinner until the promise resolves.
@@ -31,7 +33,7 @@ interface Props {
  * A stand-alone button to perform the primary action in a modal or scene.
  */
 export function PinButton(props: Props) {
-  const { children, label, onPress, testID } = props
+  const { children, disabled, label, onPress, testID } = props
 
   // `onPress` promise logic:
   const [pending, handlePress] = usePendingPress(onPress)
@@ -57,6 +59,7 @@ export function PinButton(props: Props) {
 
   return (
     <EdgeTouchableWithoutFeedback
+      disabled={disabled}
       style={buttonShadow}
       testID={testID}
       onPress={handlePress}

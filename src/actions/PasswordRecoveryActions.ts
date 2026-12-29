@@ -1,5 +1,5 @@
 import { EdgeAccount } from 'edge-core-js'
-import { EmailException, openComposer } from 'react-native-email-link'
+import { openComposer } from 'react-native-email-link'
 import Share from 'react-native-share'
 import { sprintf } from 'sprintf-js'
 
@@ -42,16 +42,35 @@ export const initializeChangeRecovery = (account: EdgeAccount) => async (
   })
 }
 
+// The message `react-native-email-link` throws without a mail app:
+const NO_EMAIL_APPS = 'No email apps available'
+
 function truncateUsername(username: string): string {
   return username.slice(0, 2) + '***'
 }
 
+/**
+ * Hides the email in an error from the mail app. A failed link is quoted whole
+ * in its error message, recovery key included.
+ */
+function redactEmailError(error: unknown, recoveryKey: string): Error {
+  const message = error instanceof Error ? error.message : String(error)
+  if (message === NO_EMAIL_APPS) return new Error(lstrings.email_error_modal)
+  return new Error(
+    message
+      .replace(/\b[a-z][\w+.-]*:\S+/gi, '***')
+      .split(recoveryKey)
+      .join('***')
+  )
+}
+
+/** Returns false if the user cancels, which leaves the key unsaved. */
 export async function sendRecoveryEmail(
   emailAddress: string,
   username: string,
   recoveryKey: string,
   branding: Branding
-): Promise<void> {
+): Promise<boolean> {
   const body = `${sprintf(lstrings.otp_email_body_branded, branding.appName)}
 ${truncateUsername(username)}
 
@@ -65,22 +84,21 @@ ${lstrings.otp_email_body2}
 
 ${lstrings.recovery_token}: ${recoveryKey}
 
-${sprintf(lstrings.otp_email_body3_branded, branding.appName)}`
+${sprintf(lstrings.otp_email_recovery_steps_1s, branding.appName)}`
 
-  return await new Promise((resolve, reject) => {
-    openComposer({
+  try {
+    const result = await openComposer({
       to: emailAddress,
       subject: sprintf(lstrings.otp_email_subject_branded, branding.appName),
-      body: body
+      body
     })
-      .then(value => {
-        resolve()
-      })
-      .catch((error: EmailException) => {
-        reject(error.message)
-      })
-  })
+    // Android has no result, and only a canceled app picker gives a null:
+    return result !== null
+  } catch (error: unknown) {
+    throw redactEmailError(error, recoveryKey)
+  }
 }
+
 export async function shareRecovery(
   username: string,
   recoveryKey: string,
@@ -94,7 +112,7 @@ export async function shareRecovery(
     `\n Android: https://deep.edge.app/recovery#${recoveryKey}\n` +
     lstrings.otp_email_body2 +
     `\n ${lstrings.recovery_token}: ${recoveryKey}\n` +
-    sprintf(lstrings.otp_email_body3_branded, branding.appName)
+    sprintf(lstrings.otp_email_recovery_steps_1s, branding.appName)
 
   const title = sprintf(lstrings.otp_email_subject_branded, branding.appName)
 

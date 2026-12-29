@@ -22,8 +22,14 @@ import { Branding } from '../../types/Branding'
 import { useDispatch } from '../../types/ReduxTypes'
 import { SceneProps } from '../../types/routerTypes'
 import { attemptLogin, LoginAttempt } from '../../util/loginAttempt'
+import { makeLoginGate } from '../../util/loginGate'
+import { settleLogin } from '../../util/loginTracker'
 import { makePeriodicTask } from '../../util/periodicTask'
 import { toLocalTime } from '../../util/utils'
+import {
+  checkVoucherLogin,
+  makeRepeatErrorFilter
+} from '../../util/voucherLogin'
 import { EdgeButton } from '../buttons/EdgeButton'
 import { EdgeTouchableOpacity } from '../common/EdgeTouchableOpacity'
 import { ChevronDownIcon, ChevronUpIcon } from '../icons/ThemedIcons'
@@ -68,36 +74,47 @@ export function OtpErrorScene(props: Props): React.ReactElement {
   const [codeError, setCodeError] = React.useState<string | undefined>()
   const [isVerifying, setIsVerifying] = React.useState(false)
   const [isQrExpanded, setIsQrExpanded] = React.useState(false)
-  const inModal = React.useRef<boolean>(false)
+  const [loginGate] = React.useState(makeLoginGate)
 
   //
   // Background refresh loop
   //
 
+  // A login can outlive the scene:
+  React.useEffect(() => () => loginGate.abandon(), [loginGate])
+
   React.useEffect(() => {
-    const checkVoucher = makePeriodicTask(async () => {
-      try {
-        if (inModal.current) return
-        if (voucherId == null) return
+    if (voucherId == null) return
+    const errorFilter = makeRepeatErrorFilter(showError)
 
-        // Is our voucher pending?
-        const messages = await context.fetchLoginMessages()
-        for (const message of messages) {
-          const { pendingVouchers } = message
-          for (const voucher of pendingVouchers) {
-            if (voucher.voucherId === voucherId) return
-          }
-        }
-
-        showToast(lstrings.otp_scene_retrying)
-        const account = await attemptLogin(
-          context,
-          otpAttempt,
-          accountOptions,
-          onPerfEvent
+    const handleLogin = async (account: EdgeAccount): Promise<void> => {
+      // Hold off the buttons, since this login is now the one that counts:
+      await loginGate.runAction(async isAbandoned => {
+        await dispatch(completeLogin(account, isAbandoned)).catch(
+          errorFilter.report
         )
-        await dispatch(completeLogin(account))
+      })
+    }
+
+    const checkVoucher = async (isAbandoned: () => boolean): Promise<void> => {
+      try {
+        const isPending = await checkVoucherLogin({
+          fetchMessages: async () => await context.fetchLoginMessages(),
+          isAbandoned,
+          login: async () =>
+            await attemptLogin(
+              context,
+              otpAttempt,
+              accountOptions,
+              onPerfEvent
+            ),
+          onLogin: handleLogin,
+          onRetry: () => showToast(lstrings.otp_scene_retrying),
+          voucherId
+        })
+        if (isPending) errorFilter.clear()
       } catch (error: unknown) {
+        if (isAbandoned()) return
         const otpError = asMaybeOtpError(error)
         if (otpError != null) {
           dispatch({
@@ -108,13 +125,25 @@ export function OtpErrorScene(props: Props): React.ReactElement {
           return
         }
 
-        showError(error)
+        errorFilter.report(error)
       }
-    }, 5000)
+    }
 
-    checkVoucher.start()
-    return () => checkVoucher.stop()
-  }, [accountOptions, context, dispatch, onPerfEvent, otpAttempt, voucherId])
+    const task = makePeriodicTask(
+      async () => await loginGate.runCheck(checkVoucher),
+      5000
+    )
+    task.start()
+    return () => task.stop()
+  }, [
+    accountOptions,
+    context,
+    dispatch,
+    loginGate,
+    onPerfEvent,
+    otpAttempt,
+    voucherId
+  ])
 
   //
   // Handlers
@@ -124,8 +153,8 @@ export function OtpErrorScene(props: Props): React.ReactElement {
     dispatch({
       type: 'NAVIGATE',
       data: {
-        name: 'passwordLogin',
-        params: { username: otpAttempt.username }
+        name: 'login',
+        params: { username: otpAttempt.username, passwordOnly: true }
       }
     })
   })
@@ -135,19 +164,19 @@ export function OtpErrorScene(props: Props): React.ReactElement {
     setCodeError(undefined)
   })
 
-  const handleVerify = useHandler(async () => {
-    const input = code.replace(/\s/g, '')
-    if (input === '' || isVerifying) return
-
+  const verifyCode = async (
+    input: string,
+    isAbandoned: () => boolean
+  ): Promise<void> => {
     // Is this a 6-digit code, or a full backup key?
     const isOtpCode = /^\d{6}$/.test(input)
 
-    inModal.current = true
     setIsVerifying(true)
     setCodeError(undefined)
     try {
       const result = await retryOnChallenge({
         cancelValue: lstrings.failed_captcha_error,
+        isAbandoned,
         async task(challengeId) {
           const account = await attemptLogin(
             context,
@@ -160,12 +189,16 @@ export function OtpErrorScene(props: Props): React.ReactElement {
             },
             onPerfEvent
           )
-          await dispatch(completeLogin(account))
+          await settleLogin(account, isAbandoned, async () => {
+            await dispatch(completeLogin(account, isAbandoned))
+          })
           return true
         }
       })
       if (typeof result === 'string') setCodeError(result)
     } catch (error: unknown) {
+      if (isAbandoned()) return
+
       // Translate known errors:
       const otpError = asMaybeOtpError(error)
       if (otpError != null) {
@@ -199,9 +232,16 @@ export function OtpErrorScene(props: Props): React.ReactElement {
         showError(error)
       }
     } finally {
-      inModal.current = false
       setIsVerifying(false)
     }
+  }
+
+  const handleVerify = useHandler(async () => {
+    const input = code.replace(/\s/g, '')
+    if (input === '') return
+    await loginGate.runAction(
+      async isAbandoned => await verifyCode(input, isAbandoned)
+    )
   })
 
   const handleSubmitEditing = useHandler(() => {
@@ -213,21 +253,23 @@ export function OtpErrorScene(props: Props): React.ReactElement {
   })
 
   const handleQrModal = useHandler(async () => {
-    inModal.current = true
-    const account = await Airship.show<EdgeAccount | undefined>(bridge => (
-      <QrCodeModal
-        bridge={bridge}
-        branding={branding}
-        accountOptions={accountOptions}
-        context={context}
-      />
-    ))
-    if (account != null) await dispatch(completeLogin(account))
-    inModal.current = false
+    await loginGate.runAction(async isAbandoned => {
+      const account = await Airship.show<EdgeAccount | undefined>(bridge => (
+        <QrCodeModal
+          bridge={bridge}
+          branding={branding}
+          accountOptions={accountOptions}
+          context={context}
+        />
+      ))
+      if (account == null) return
+      await settleLogin(account, isAbandoned, async () => {
+        await dispatch(completeLogin(account, isAbandoned))
+      })
+    })
   })
 
   const handleResetModal = useHandler(async () => {
-    inModal.current = true
     async function handleSubmit(): Promise<void> {
       if (resetToken == null) {
         throw new Error('No OTP reset token')
@@ -238,8 +280,8 @@ export function OtpErrorScene(props: Props): React.ReactElement {
       )
       setOtpResetDate(date)
     }
-    await showResetModal(handleSubmit)
-    inModal.current = false
+
+    await loginGate.runAction(async () => await showResetModal(handleSubmit))
   })
 
   const lockId =

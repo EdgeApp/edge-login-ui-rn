@@ -3,7 +3,7 @@ import * as React from 'react'
 
 import { lstrings } from '../common/locales/strings'
 import { ButtonsModal } from '../components/modals/ButtonsModal'
-import { Airship } from '../components/services/AirshipInstance'
+import { Airship, showError } from '../components/services/AirshipInstance'
 import {
   getSupportedBiometryType,
   isTouchEnabled,
@@ -16,12 +16,12 @@ import { showOtpReminder } from '../util/otpReminder'
 
 /**
  * The user has just logged in, so figure out what do to next.
+ * The final steps take time, so `isAbandoned` tells them if the user left.
  */
-export const completeLogin = (account: EdgeAccount) => async (
-  dispatch: Dispatch,
-  getState: GetState,
-  imports: Imports
-) => {
+export const completeLogin = (
+  account: EdgeAccount,
+  isAbandoned?: () => boolean
+) => async (dispatch: Dispatch, getState: GetState, imports: Imports) => {
   // Problem logins:
   const { skipOtpReminder = false, skipSecurityAlerts = false } = imports
   if (!skipSecurityAlerts && hasSecurityAlerts(account)) {
@@ -52,17 +52,36 @@ export const completeLogin = (account: EdgeAccount) => async (
   if (!skipOtpReminder) {
     await showOtpReminder(account)
   }
-  dispatch(submitLogin(account))
+  await dispatch(submitLogin(account, isAbandoned))
 }
 
 /**
- * Everything is done, and we can pass the account to the outside world.
+ * Finishes the login of an account that was just created. The account exists by
+ * now, so a failure sends the user to log into it.
  */
-export const submitLogin = (account: EdgeAccount) => async (
-  dispatch: Dispatch,
-  getState: GetState,
-  imports: Imports
-) => {
+export const completeNewLogin = (account: EdgeAccount) => async (
+  dispatch: Dispatch
+): Promise<void> => {
+  const { rootLoginId } = account
+  try {
+    await dispatch(completeLogin(account))
+  } catch (error: unknown) {
+    showError(error)
+    dispatch({
+      type: 'NAVIGATE',
+      data: { name: 'login', params: { loginId: rootLoginId } }
+    })
+  }
+}
+
+/**
+ * Everything is done, and we can pass the account to the outside world,
+ * unless the user has left in the meantime.
+ */
+export const submitLogin = (
+  account: EdgeAccount,
+  isAbandoned: () => boolean = () => false
+) => async (dispatch: Dispatch, getState: GetState, imports: Imports) => {
   const {
     branding,
     fastLogin = false,
@@ -71,7 +90,7 @@ export const submitLogin = (account: EdgeAccount) => async (
     onNotificationPermit
   } = imports
 
-  account.watch('loggedIn', loggedIn => {
+  const unwatchLoggedIn = account.watch('loggedIn', loggedIn => {
     if (!loggedIn) dispatch({ type: 'RESET_APP' })
   })
 
@@ -81,15 +100,22 @@ export const submitLogin = (account: EdgeAccount) => async (
     })
   }
 
-  if (onLogin != null) {
-    const touchIdInformation = fastLogin
+  const touchIdInformation =
+    fastLogin || onLogin == null
       ? undefined
       : {
           isTouchSupported: (await getSupportedBiometryType()) !== false,
           isTouchEnabled: await isTouchEnabled(account)
         }
-    onLogin(account, touchIdInformation)
+
+  if (isAbandoned()) {
+    // This logout must not reset the scene the user has moved on to:
+    unwatchLoggedIn()
+    await account.logout()
+    return
   }
+
+  if (onLogin != null) onLogin(account, touchIdInformation)
 
   if (imports.customPermissionsFunction != null) {
     imports.customPermissionsFunction()

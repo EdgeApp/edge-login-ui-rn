@@ -1,11 +1,11 @@
 import * as React from 'react'
 import { Provider } from 'react-redux'
-import { applyMiddleware, createStore, Store } from 'redux'
-import thunk from 'redux-thunk'
+import { Store } from 'redux'
 
 import { launchPasswordRecovery } from '../../actions/LoginAction'
-import { rootReducer, RootState } from '../../reducers/RootReducer'
+import { RootState } from '../../reducers/RootReducer'
 import { Action, Dispatch, GetState, Imports } from '../../types/ReduxTypes'
+import { followPinLockouts, makeLoginStore } from '../../util/makeLoginStore'
 import { showError } from './AirshipInstance'
 
 interface Props {
@@ -21,15 +21,13 @@ interface Props {
  */
 export class ReduxStore extends React.Component<Props> {
   store: Store<RootState>
+  unfollowPinLockouts: (() => void) | undefined
 
   constructor(props: Props) {
     super(props)
     const { imports } = this.props
 
-    this.store = createStore(
-      rootReducer,
-      applyMiddleware(thunk.withExtraArgument(imports))
-    )
+    this.store = makeLoginStore(imports)
 
     new Promise(resolve => {
       // @ts-expect-error Flow doesn't know about thunks at this point.
@@ -37,10 +35,18 @@ export class ReduxStore extends React.Component<Props> {
     }).catch(showError)
   }
 
+  componentDidMount() {
+    this.unfollowPinLockouts = followPinLockouts(this.store)
+  }
+
+  componentWillUnmount() {
+    this.unfollowPinLockouts?.()
+  }
+
   componentDidUpdate(prev: Props) {
     const { recoveryKey } = this.props.imports
     if (recoveryKey && recoveryKey !== prev.imports.recoveryKey) {
-      this.store.dispatch(launchPasswordRecovery(recoveryKey))
+      this.store.dispatch(launchPasswordRecovery(recoveryKey)).catch(showError)
     }
   }
 

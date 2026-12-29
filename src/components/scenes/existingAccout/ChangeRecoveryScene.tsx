@@ -110,12 +110,12 @@ export const ChangeRecoveryScene = (props: Props) => {
     if (question == null) return
 
     if (question.startsWith('date:')) {
-      showDatePickerModal(index)
+      showDatePickerModal(index).catch(showError)
     } else if (question.startsWith('text:')) {
-      showTextInputModal(index)
+      showTextInputModal(index).catch(showError)
     } else {
       // Legacy Questions
-      showTextInputModal(index)
+      showTextInputModal(index).catch(showError)
     }
   }
 
@@ -189,7 +189,13 @@ export const ChangeRecoveryScene = (props: Props) => {
       if (emailAddress == null) {
         await shareRecovery(username, recoveryKey, branding)
       } else {
-        await sendRecoveryEmail(emailAddress, username, recoveryKey, branding)
+        const isSent = await sendRecoveryEmail(
+          emailAddress,
+          username,
+          recoveryKey,
+          branding
+        )
+        if (!isSent) return
       }
       await Airship.show<'ok' | undefined>(bridge => (
         <ButtonsModal
@@ -263,11 +269,13 @@ export const ChangeRecoveryScene = (props: Props) => {
             }
           }}
         />
-      )).then(async button => {
-        if (button !== 'ok') return
-        setRecoveryLocked(false)
-        setAnswers([])
-      })
+      ))
+        .then(async button => {
+          if (button !== 'ok') return
+          setRecoveryLocked(false)
+          setAnswers([])
+        })
+        .catch(showError)
     } catch (error) {
       showError(error)
     }
@@ -286,11 +294,13 @@ export const ChangeRecoveryScene = (props: Props) => {
             cancel: { label: lstrings.cancel, type: 'secondary' }
           }}
         />
-      )).then(async button => {
-        if (button !== 'confirm') return
-        await account.deleteRecovery()
-        onComplete()
-      })
+      ))
+        .then(async button => {
+          if (button !== 'confirm') return
+          await account.deleteRecovery()
+          onComplete()
+        })
+        .catch(showError)
     } catch (error) {
       showError(error)
     }

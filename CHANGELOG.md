@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- added: **Breaking:** Themes passed to `LoginUiProvider` must provide `loginToggleBackground` and `loginToggleSelected`.
+- changed: Merge the password and PIN login scenes into one scene with a login-method toggle and a sign-in help sheet.
+- changed: Show either the PIN dots or the biometric toggle on the login scene, never both.
+- changed: Show the same username field on both login flavors.
+- fixed: Stop logging request URLs and headers on Android.
+- fixed: Show an error when Android cannot read or save the biometric login.
+- fixed: Keep the recovery key out of the error shown when the recovery email cannot open.
+- removed: **Breaking:** The unused `pinUsernameButton*` theme keys.
+
 ## 4.2.1 (2026-12-26)
 
 - added: Mason workflow that packs a commit of this package, so the app can be tested with it before a release. The published library behaves the same.

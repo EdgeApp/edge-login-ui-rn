@@ -1,6 +1,7 @@
 import { EdgeAccount, EdgeUserInfo } from 'edge-core-js'
 import { NativeModules, Platform } from 'react-native'
 
+import { lstrings } from './common/locales/strings'
 import { BiometryType } from './components/publicApi/publicTypes'
 import {
   getKeychainStatus,
@@ -63,7 +64,7 @@ export async function refreshTouchId(account: EdgeAccount): Promise<void> {
     const loginKey = await account.getLoginKey()
     const location =
       typeof status === 'string' ? status : account.rootLoginId + '_loginId'
-    await nativeMethods.setKeychainString(loginKey, location)
+    await saveLoginKey(loginKey, location)
 
     // Update the file:
     await saveKeychainStatus(file, account, location)
@@ -90,7 +91,7 @@ export async function enableTouchId(account: EdgeAccount): Promise<void> {
   const loginKey = await account.getLoginKey()
   const location =
     typeof status === 'string' ? status : account.rootLoginId + '_loginId'
-  await nativeMethods.setKeychainString(loginKey, location)
+  await saveLoginKey(loginKey, location)
 
   // Update the file:
   await saveKeychainStatus(file, account, location)
@@ -137,6 +138,7 @@ export async function getSupportedBiometryType(): Promise<BiometryType> {
 /**
  * Looks up the stored biometric secret for a user.
  * Returns undefined if there is no secret, or if the user denies the request.
+ * Throws if the read fails.
  */
 export async function getLoginKey(
   userInfo: EdgeUserInfo,
@@ -154,26 +156,35 @@ export async function getLoginKey(
   if (Platform.OS === 'ios') {
     const loginKey = await nativeMethods.getKeychainString(status)
     if (typeof loginKey !== 'string' || loginKey.length <= 10) {
-      console.log('No valid loginKey for TouchID')
       return
     }
 
-    console.log('loginKey valid. Launching TouchID modal...')
     const success = await nativeMethods.authenticateTouchID(
       promptString,
       fallbackString
     )
     if (success) return loginKey
-    console.log('Failed to authenticate TouchID')
   } else if (Platform.OS === 'android') {
     try {
       return await nativeMethods.getKeychainStringWithFingerprint(
         status,
         promptString
       )
-    } catch (error) {
-      console.log(error) // showError?
+    } catch (error: unknown) {
+      // The user closed the prompt:
+      if (String(error).includes('ErrorFingerprintNoLogin')) return
+      throw new Error(lstrings.biometric_login_unavailable)
     }
+  }
+}
+
+/** The native errors are in English, so this replaces them. */
+async function saveLoginKey(loginKey: string, location: string): Promise<void> {
+  try {
+    await nativeMethods.setKeychainString(loginKey, location)
+  } catch (error: unknown) {
+    console.log('Cannot save the biometric login:', error)
+    throw new Error(lstrings.biometric_save_error)
   }
 }
 

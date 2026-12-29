@@ -1,10 +1,10 @@
 import * as React from 'react'
 import { View } from 'react-native'
 import { cacheStyles } from 'react-native-patina'
-import MaterialIcon from 'react-native-vector-icons/MaterialIcons'
 
 import { lstrings } from '../../common/locales/strings'
 import { EdgeTouchableWithoutFeedback } from '../common/EdgeTouchableWithoutFeedback'
+import { BackspaceIcon } from '../icons/ThemedIcons'
 import { Theme, useTheme } from '../services/ThemeContext'
 import { PinButton } from '../themed/PinButton'
 
@@ -26,18 +26,21 @@ export function PinKeypad(props: Props): JSX.Element {
         <View style={styles.keypadRow}>
           <View style={styles.keypadBox}>
             <PinButton
+              disabled={disabled}
               label={lstrings.keypad_one}
               onPress={() => onPress('1')}
             />
           </View>
           <View style={styles.keypadBox}>
             <PinButton
+              disabled={disabled}
               label={lstrings.keypad_two}
               onPress={() => onPress('2')}
             />
           </View>
           <View style={styles.keypadBox}>
             <PinButton
+              disabled={disabled}
               label={lstrings.keypad_three}
               onPress={() => onPress('3')}
             />
@@ -46,18 +49,21 @@ export function PinKeypad(props: Props): JSX.Element {
         <View style={styles.keypadRow}>
           <View style={styles.keypadBox}>
             <PinButton
+              disabled={disabled}
               label={lstrings.keypad_four}
               onPress={() => onPress('4')}
             />
           </View>
           <View style={styles.keypadBox}>
             <PinButton
+              disabled={disabled}
               label={lstrings.keypad_five}
               onPress={() => onPress('5')}
             />
           </View>
           <View style={styles.keypadBox}>
             <PinButton
+              disabled={disabled}
               label={lstrings.keypad_six}
               onPress={() => onPress('6')}
             />
@@ -66,18 +72,21 @@ export function PinKeypad(props: Props): JSX.Element {
         <View style={styles.keypadRow}>
           <View style={styles.keypadBox}>
             <PinButton
+              disabled={disabled}
               label={lstrings.keypad_seven}
               onPress={() => onPress('7')}
             />
           </View>
           <View style={styles.keypadBox}>
             <PinButton
+              disabled={disabled}
               label={lstrings.keypad_eight}
               onPress={() => onPress('8')}
             />
           </View>
           <View style={styles.keypadBox}>
             <PinButton
+              disabled={disabled}
               label={lstrings.keypad_nine}
               onPress={() => onPress('9')}
             />
@@ -87,16 +96,18 @@ export function PinKeypad(props: Props): JSX.Element {
           <View style={styles.keypadColumnBlank} />
           <View style={styles.keypadBox}>
             <PinButton
+              disabled={disabled}
               label={lstrings.keypad_zero}
               onPress={() => onPress('0')}
             />
           </View>
           <EdgeTouchableWithoutFeedback
+            testID="pinKeypadBack"
             onPress={() => onPress('back')}
             disabled={disabled}
           >
             <View style={styles.keypadColumnBack}>
-              <MaterialIcon name="backspace" style={styles.keypadKeysBack} />
+              <BackspaceIcon style={styles.keypadKeysBack} />
             </View>
           </EdgeTouchableWithoutFeedback>
         </View>

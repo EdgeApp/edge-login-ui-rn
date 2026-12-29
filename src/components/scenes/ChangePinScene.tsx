@@ -3,7 +3,10 @@ import * as React from 'react'
 import { Keyboard, ScrollView } from 'react-native'
 import { cacheStyles } from 'react-native-patina'
 
-import { completeLogin, submitLogin } from '../../actions/LoginCompleteActions'
+import {
+  completeNewLogin,
+  submitLogin
+} from '../../actions/LoginCompleteActions'
 import { maybeRouteComplete } from '../../actions/LoginInitActions'
 import { lstrings } from '../../common/locales/strings'
 import { useCreateAccountHandler } from '../../hooks/useCreateAccount'
@@ -122,6 +125,7 @@ export const ChangePinScene = (props: SceneProps<'changePin'>) => {
   const { route } = props
   const { account } = route.params
   const { onComplete = () => {} } = useImports()
+  const dispatch = useDispatch()
 
   const handleSubmit = useHandler(async (pin: string) => {
     Keyboard.dismiss()
@@ -136,6 +140,7 @@ export const ChangePinScene = (props: SceneProps<'changePin'>) => {
         }
       }
       await account.changePin({ pin })
+      dispatch({ type: 'PIN_CHANGED', data: { loginId: account.rootLoginId } })
       showToast(lstrings.pin_changed)
       onComplete()
     } catch (e) {
@@ -153,7 +158,7 @@ export const ResecurePinScene = (props: SceneProps<'resecurePin'>) => {
   const dispatch = useDispatch()
 
   const handleComplete = () => {
-    if (onLogin != null) dispatch(submitLogin(account))
+    if (onLogin != null) dispatch(submitLogin(account)).catch(showError)
     else onComplete()
   }
 
@@ -170,6 +175,7 @@ export const ResecurePinScene = (props: SceneProps<'resecurePin'>) => {
         }
       }
       await account.changePin({ pin })
+      dispatch({ type: 'PIN_CHANGED', data: { loginId: account.rootLoginId } })
       showToast(lstrings.pin_changed)
       handleComplete()
     } catch (e) {
@@ -200,8 +206,8 @@ export const NewAccountPinScene = (props: SceneProps<'newAccountPin'>) => {
         ? maybeRouteComplete({
             type: 'NAVIGATE',
             data: {
-              name: 'passwordLogin',
-              params: { username: '' }
+              name: 'login',
+              params: { username: '', passwordOnly: true }
             }
           })
         : maybeRouteComplete({
@@ -237,7 +243,7 @@ export const NewAccountPinScene = (props: SceneProps<'newAccountPin'>) => {
           pin: newPin,
           username
         })
-        if (account != null) dispatch(completeLogin(account))
+        if (account != null) await dispatch(completeNewLogin(account))
       } catch (error: unknown) {
         showError(error)
         errorText = String(error)

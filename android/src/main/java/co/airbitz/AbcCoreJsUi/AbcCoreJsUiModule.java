@@ -25,7 +25,6 @@ import com.facebook.react.bridge.ReactMethod;
 import com.facebook.react.bridge.ReadableArray;
 import com.squareup.whorlwind.SharedPreferencesStorage;
 import com.squareup.whorlwind.Whorlwind;
-import io.reactivex.Completable;
 import io.reactivex.Observable;
 import io.reactivex.android.schedulers.AndroidSchedulers;
 import io.reactivex.disposables.Disposable;
@@ -42,7 +41,6 @@ import javax.net.ssl.SSLContext;
 import okio.ByteString;
 
 public class AbcCoreJsUiModule extends ReactContextBaseJavaModule {
-  private static final String TAG = AbcCoreJsUiModule.class.getSimpleName();
   private static final String ABC_CORE_JS_UI_MODULE = "AbcCoreJsUi";
   private static final String FINGERPRINT_SUPPORTED_NAME = "Fingerprint";
   private Context AppContext;
@@ -74,10 +72,6 @@ public class AbcCoreJsUiModule extends ReactContextBaseJavaModule {
     StringBuffer stringBuffer = new StringBuffer("");
     BufferedReader bufferedReader = null;
     HttpsURLConnection urlConnection = null;
-    Log.d(TAG, method + ": " + url + " ");
-    for (int i = 0; i < headers.size(); i++) {
-      Log.d(TAG, "header: " + headers.getString(i));
-    }
     try {
       SSLContext context = SSLContext.getInstance("TLS");
       context.init(null, null, null);
@@ -116,8 +110,9 @@ public class AbcCoreJsUiModule extends ReactContextBaseJavaModule {
         readLine = bufferedReader.readLine();
       }
     } catch (Exception e) {
-      e.printStackTrace();
-      promise.reject(e);
+      // The message can hold the URL, so only report what kind of failure it was.
+      promise.reject("ErrorFetch", "Request failed: " + e.getClass().getSimpleName());
+      return;
     } finally {
       if (urlConnection != null) {
         urlConnection.disconnect();
@@ -126,7 +121,7 @@ public class AbcCoreJsUiModule extends ReactContextBaseJavaModule {
         try {
           bufferedReader.close();
         } catch (IOException e) {
-          e.printStackTrace();
+          // The response is already complete, so a failed close loses nothing.
         }
       }
     }
@@ -148,12 +143,10 @@ public class AbcCoreJsUiModule extends ReactContextBaseJavaModule {
       Observable.just(value)
           .observeOn(Schedulers.io())
           .flatMapCompletable(
-              val -> {
-                Completable completable = mWhorlwind.write(key, ByteString.encodeUtf8(val));
-                promise.resolve(true);
-                return completable;
-              })
-          .subscribe();
+              val -> mWhorlwind.write(key, ByteString.encodeUtf8(val)))
+          .subscribe(
+              () -> promise.resolve(true),
+              throwable -> promise.reject("EIO", "Cannot write '" + key + "'", throwable));
     } else {
       promise.reject("EIO", "Cannot write '" + key + "'");
     }
@@ -243,10 +236,22 @@ public class AbcCoreJsUiModule extends ReactContextBaseJavaModule {
                   },
                   throwable -> {
                     Log.e("ERROR", "getKeyChainString:subscribe threw onError", throwable);
+                    fingerprintDialogFailed(callbacks);
                   });
     } catch (Exception e) {
-      Log.e("ERROR", "getKeyChainString:subscribe threw error");
+      Log.e("ERROR", "getKeyChainString:subscribe threw error", e);
+      fingerprintDialogFailed(callbacks);
     }
+  }
+
+  /** Closes the prompt and settles the read, so the caller does not wait forever. */
+  private void fingerprintDialogFailed(GetKeychainCallbacks callbacks) {
+    mSubscription = null;
+    if (mFingerprintDialog != null) {
+      mFingerprintDialog.dismiss();
+      mFingerprintDialog = null;
+    }
+    callbacks.onError();
   }
 
   private interface GetKeychainCallbacks {
