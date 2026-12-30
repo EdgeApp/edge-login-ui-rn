@@ -64,6 +64,9 @@ export const ChangeUsernameComponent = (props: Props) => {
 
   const lastChallengeId =
     useSelector(state => state.createChallengeId) ?? undefined
+  // The availability timer needs the challenge as of when it fires:
+  const lastChallengeIdRef = React.useRef(lastChallengeId)
+  lastChallengeIdRef.current = lastChallengeId
   const [username, setUsername] = React.useState(initUsername ?? '')
   const [timerId, setTimerId] = React.useState<Timeout | undefined>(undefined)
   const [availableText, setAvailableText] = React.useState<string | undefined>(
@@ -77,6 +80,8 @@ export const ChangeUsernameComponent = (props: Props) => {
   )
 
   const fetchCounter = React.useRef<number>(0)
+  /** Goes up with every text, so an answer about an older one is dropped. */
+  const textCounter = React.useRef<number>(0)
   const mounted = React.useRef<boolean>(true)
 
   React.useEffect(() => {
@@ -143,9 +148,12 @@ export const ChangeUsernameComponent = (props: Props) => {
     }
 
     // Save the input and clear out previous text input status messages.
+    textCounter.current++
+    const localTextCounter = textCounter.current
     setUsername(text)
     setAvailableText(undefined)
     setErrorText(undefined)
+    setIsFetchingAvailability(false)
 
     // An empty field shows no message:
     if (text.length === 0) return
@@ -163,16 +171,14 @@ export const ChangeUsernameComponent = (props: Props) => {
     const newTimerId = setTimeout(() => {
       if (!mounted.current) return
 
-      // Tag this fetch with a "counter ID" and sync with the outer context
+      // The background challenge fetch is stale once a check begins:
       fetchCounter.current++
-      const localCounter = fetchCounter.current
 
       function onCheckDone(availableText?: string, errorText?: string) {
         if (!mounted.current) return
 
-        // This fetch is stale, so discard the result.
-        // Another fetch began before this one had a chance to finish.
-        if (localCounter !== fetchCounter.current) return
+        // The answer is about an older text, so discard it:
+        if (localTextCounter !== textCounter.current) return
 
         setIsFetchingAvailability(false)
         setTimerId(undefined)
@@ -186,13 +192,13 @@ export const ChangeUsernameComponent = (props: Props) => {
         saveChallenge(challengeId) {
           dispatch({ type: 'CREATE_CHALLENGE', data: challengeId })
         },
-        async task(challengeId = lastChallengeId) {
+        async task(challengeId = lastChallengeIdRef.current) {
           return await context.usernameAvailable(text, { challengeId })
         }
       }).then(
         isAvailable => {
           if (isAvailable == null) {
-            return onCheckDone(lstrings.failed_captcha_error)
+            return onCheckDone(undefined, lstrings.failed_captcha_error)
           }
           if (isAvailable) {
             return onCheckDone(lstrings.username_available)
