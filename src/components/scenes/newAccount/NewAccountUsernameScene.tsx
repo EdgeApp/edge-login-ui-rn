@@ -64,6 +64,9 @@ export const ChangeUsernameComponent = (props: Props) => {
 
   const lastChallengeId =
     useSelector(state => state.createChallengeId) ?? undefined
+  // The availability timer needs the challenge as of when it fires:
+  const lastChallengeIdRef = React.useRef(lastChallengeId)
+  lastChallengeIdRef.current = lastChallengeId
   const [username, setUsername] = React.useState(initUsername ?? '')
   const [timerId, setTimerId] = React.useState<Timeout | undefined>(undefined)
   const [availableText, setAvailableText] = React.useState<string | undefined>(
@@ -76,7 +79,12 @@ export const ChangeUsernameComponent = (props: Props) => {
     false
   )
 
+  /** The user closed the captcha, so Next runs the check again. */
+  const [isCaptchaDismissed, setIsCaptchaDismissed] = React.useState(false)
+
   const fetchCounter = React.useRef<number>(0)
+  /** Goes up with every text, so an answer about an older one is dropped. */
+  const textCounter = React.useRef<number>(0)
   const mounted = React.useRef<boolean>(true)
 
   React.useEffect(() => {
@@ -124,13 +132,73 @@ export const ChangeUsernameComponent = (props: Props) => {
   //    check availability before proceeding past the scene
 
   const isNextDisabled =
-    errorText != null ||
+    (errorText != null && !isCaptchaDismissed) ||
     isFetchingAvailability ||
     timerId != null ||
     username.length === 0
 
   const handleNext = useHandler(async () => {
-    if (!isNextDisabled) await onNext(username)
+    if (isNextDisabled) return
+    if (isCaptchaDismissed) {
+      checkAvailability(username, textCounter.current)
+      return
+    }
+    await onNext(username)
+  })
+
+  /** Asks the server about a text, unless a newer one has come since. */
+  const checkAvailability = useHandler((text: string, textCount: number) => {
+    if (!mounted.current || textCount !== textCounter.current) return
+
+    // The background challenge fetch is stale once a check begins:
+    fetchCounter.current++
+
+    function onCheckDone(
+      availableText?: string,
+      errorText?: string,
+      isDismissed: boolean = false
+    ) {
+      if (!mounted.current) return
+
+      // The answer is about an older text, so discard it:
+      if (textCount !== textCounter.current) return
+
+      setIsFetchingAvailability(false)
+      setTimerId(undefined)
+      setAvailableText(availableText)
+      setErrorText(errorText)
+      setIsCaptchaDismissed(isDismissed)
+    }
+
+    setErrorText(undefined)
+    setIsCaptchaDismissed(false)
+    setIsFetchingAvailability(true)
+    retryOnChallenge({
+      cancelValue: undefined,
+      saveChallenge(challengeId) {
+        dispatch({ type: 'CREATE_CHALLENGE', data: challengeId })
+      },
+      async task(challengeId = lastChallengeIdRef.current) {
+        return await context.usernameAvailable(text, { challengeId })
+      }
+    }).then(
+      isAvailable => {
+        if (isAvailable == null) {
+          return onCheckDone(undefined, lstrings.failed_captcha_error, true)
+        }
+        if (isAvailable) {
+          return onCheckDone(lstrings.username_available)
+        }
+        onCheckDone(undefined, lstrings.username_exists_error)
+      },
+      (error: unknown) => {
+        if (asMaybeNetworkError(error) != null) {
+          onCheckDone(undefined, lstrings.network_error_generic)
+          return
+        }
+        onCheckDone(undefined, String(error))
+      }
+    )
   })
 
   const handleChangeText = useHandler(async (text: string) => {
@@ -143,9 +211,13 @@ export const ChangeUsernameComponent = (props: Props) => {
     }
 
     // Save the input and clear out previous text input status messages.
+    textCounter.current++
+    const localTextCounter = textCounter.current
     setUsername(text)
     setAvailableText(undefined)
     setErrorText(undefined)
+    setIsCaptchaDismissed(false)
+    setIsFetchingAvailability(false)
 
     // An empty field shows no message:
     if (text.length === 0) return
@@ -161,52 +233,7 @@ export const ChangeUsernameComponent = (props: Props) => {
     // Check if username is available after a short delay after the last
     // typed character has been measured:
     const newTimerId = setTimeout(() => {
-      if (!mounted.current) return
-
-      // Tag this fetch with a "counter ID" and sync with the outer context
-      fetchCounter.current++
-      const localCounter = fetchCounter.current
-
-      function onCheckDone(availableText?: string, errorText?: string) {
-        if (!mounted.current) return
-
-        // This fetch is stale, so discard the result.
-        // Another fetch began before this one had a chance to finish.
-        if (localCounter !== fetchCounter.current) return
-
-        setIsFetchingAvailability(false)
-        setTimerId(undefined)
-        setAvailableText(availableText)
-        setErrorText(errorText)
-      }
-
-      setIsFetchingAvailability(true)
-      retryOnChallenge({
-        cancelValue: undefined,
-        saveChallenge(challengeId) {
-          dispatch({ type: 'CREATE_CHALLENGE', data: challengeId })
-        },
-        async task(challengeId = lastChallengeId) {
-          return await context.usernameAvailable(text, { challengeId })
-        }
-      }).then(
-        isAvailable => {
-          if (isAvailable == null) {
-            return onCheckDone(lstrings.failed_captcha_error)
-          }
-          if (isAvailable) {
-            return onCheckDone(lstrings.username_available)
-          }
-          onCheckDone(undefined, lstrings.username_exists_error)
-        },
-        (error: unknown) => {
-          if (asMaybeNetworkError(error) != null) {
-            onCheckDone(undefined, lstrings.network_error_generic)
-            return
-          }
-          onCheckDone(undefined, String(error))
-        }
-      )
+      checkAvailability(text, localTextCounter)
     }, AVAILABILITY_CHECK_DELAY_MS)
     setTimerId(newTimerId)
   })

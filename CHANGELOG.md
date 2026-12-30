@@ -5,6 +5,7 @@
 - changed: The icons, labels and messages of text fields move or fade when they change, where some of them jumped.
 - changed: Require react-native-reanimated v3.6.0 or later, and React Native v0.66.0 or later.
 - fixed: Letters lost while typing fast in text fields
+- fixed: The new-account username scene no longer goes on with a name it could not check, after a dismissed captcha or a change during a check
 
 ## 4.2.1 (2026-12-26)
 
