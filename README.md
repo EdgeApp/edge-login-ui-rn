@@ -25,7 +25,7 @@ The login UI depends on some extra external native libraries, which you will hav
 - react-native-localize v2
 - react-native-permissions v3
   - Activate the [notification permission for iOS](https://www.npmjs.com/package/react-native-permissions#iOS).
-- react-native-reanimated v3
+- react-native-reanimated v3.6.0 or later
   - Follow the [extra installation steps](https://docs.swmansion.com/react-native-reanimated/docs/fundamentals/getting-started).
   - Setting up reanimated also involves setting up react-native-gesture-handler.
 - react-native-safe-area-context (4.5.0+)
@@ -120,9 +120,9 @@ async function getAppPrivateKey (account) {
 }
 ```
 
-The edge-login-ui-rn library does a bunch of account initialization before it calls `onLogin`. If you don't want this work to delay showing your application, consider passing the `fastLogin` flag to skip these steps. If you do pass the `fastLogin` flag, you will need to finish the initialization work yourself, once you app is displayed:
+The edge-login-ui-rn library does a bunch of account initialization before it calls `onLogin`. If you don't want this work to delay showing your application, consider passing the `fastLogin` flag to skip these steps. If you do pass the `fastLogin` flag, you will need to finish the initialization work yourself. The first step should not wait, and the others can follow once your app is displayed:
 
-- Call `refreshTouchId(account)` to ensure that biometric logins will work correctly.
+- Call `refreshTouchId(account)` as soon as `onLogin` delivers the account, to ensure that biometric logins will work correctly. After a biometric enrollment change, biometric login does not come back until this call finishes.
 - Call `showNotificationPermissionReminder` to request notification permissions. We need these for our IP validation and 2FA features to be secure.
 - Optionally call `showOtpReminder` to remind the user to turn on 2-factor authentication.
 - Call `hasSecurityAlerts` to see if there are pending login requests from other devices. If so, you will want to display the `SecurityAlertsScreen` to handle those.

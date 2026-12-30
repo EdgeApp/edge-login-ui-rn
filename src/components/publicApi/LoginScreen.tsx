@@ -7,6 +7,7 @@ import { Branding, ParentButton } from '../../types/Branding'
 import { Router } from '../navigation/Router'
 import { ReduxStore } from '../services/ReduxStore'
 import { changeFont } from '../services/ThemeContext'
+import { TouchStateRefresher } from '../services/TouchStateRefresher'
 import {
   AppConfig,
   asExperimentConfig,
@@ -36,9 +37,15 @@ interface Props {
    * Skip all post-login preparation steps.
    *
    * The goal is to display the main application as quickly as possible.
-   * Then, once the app is ready, several steps can happen in the background:
+   * The app then does these steps itself. As soon as `onLogin` delivers
+   * the account, call:
    *
-   * - `prepareTouchId` to ensure the account can log in with biometrics.
+   * - `refreshTouchId` to ensure the account can log in with biometrics.
+   *   After a biometric enrollment change, biometric login does not come
+   *   back until this call finishes.
+   *
+   * Once the app is ready, the rest can happen in the background:
+   *
    * - `showNotificationPermissionReminder` to request permissions,
    *   (or the app can provide its own reminder).
    * - `showOtpReminder` to encourage the user to set up 2fa,
@@ -233,6 +240,7 @@ export function LoginScreen(props: Props): JSX.Element {
       }}
       initialAction={initializeLogin()}
     >
+      <TouchStateRefresher />
       <Router branding={branding} />
     </ReduxStore>
   )
