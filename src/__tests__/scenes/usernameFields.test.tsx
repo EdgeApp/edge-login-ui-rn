@@ -1,11 +1,13 @@
-import { beforeEach, describe, expect, it, jest } from '@jest/globals'
+import { afterAll, beforeEach, describe, expect, it, jest } from '@jest/globals'
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
+import { ChallengeError } from 'edge-core-js'
 import * as React from 'react'
 import { ActivityIndicator } from 'react-native'
 
 import { lstrings } from '../../common/locales/strings'
 import { NewAccountUsernameScene } from '../../components/scenes/newAccount/NewAccountUsernameScene'
 import { PasswordLoginScene } from '../../components/scenes/PasswordLoginScene'
+import { Airship } from '../../components/services/AirshipInstance'
 import { ReduxStore } from '../../components/services/ReduxStore'
 import { FilledTextInput } from '../../components/themed/FilledTextInput'
 import { Imports, useSelector } from '../../types/ReduxTypes'
@@ -33,13 +35,20 @@ jest.mock('../../hooks/useTextInputSync', () => {
 
 /** Answers when the test says so. */
 let answer: (isAvailable: boolean) => void = () => {}
+/** Refuses to answer when the test says so. */
+let refuse: (error: unknown) => void = () => {}
 const context = {
-  fetchChallenge: async () => ({ challengeId: 'made-up' }),
+  fetchChallenge: jest.fn(
+    async (): Promise<{ challengeId: string; challengeUri?: string }> => ({
+      challengeId: 'made-up'
+    })
+  ),
   localUsers: [],
   usernameAvailable: jest.fn(
-    async () =>
-      await new Promise<boolean>(resolve => {
+    async (_username: string, _opts: { challengeId?: string }) =>
+      await new Promise<boolean>((resolve, reject) => {
         answer = resolve
+        refuse = reject
       })
   ),
   watch: () => () => {}
@@ -146,6 +155,7 @@ const texts = (): string[] => [
 
 beforeEach(() => {
   mockCommand.mockClear()
+  context.usernameAvailable.mockClear()
   mockCommits.length = 0
   resetEventCount()
   pending.length = 0
@@ -279,6 +289,21 @@ describe('NewAccountUsernameScene', () => {
     })
   }
 
+  /** Opens a captcha, and gives the user's answer to it. */
+  const show = jest.spyOn(Airship, 'show')
+  beforeEach(() => {
+    show.mockReset().mockResolvedValue(undefined)
+  })
+  afterAll(() => {
+    show.mockRestore()
+  })
+
+  /** Whether Next leaves the scene. */
+  const goesOn = (): boolean => {
+    fireEvent.press(screen.getByText(lstrings.next_label))
+    return screen.UNSAFE_queryByType(FilledTextInput) == null
+  }
+
   it('shows the message of a short name, and drops it once the name is long enough', async () => {
     await open('newAccountUsername')
     type('a')
@@ -305,6 +330,218 @@ describe('NewAccountUsernameScene', () => {
     expect(hasClearIcon()).toBe(true)
     expect(screen.getByText(lstrings.username_available)).toBeTruthy()
     expect(shown()).toBe('madeup')
+    expect(goesOn()).toBe(true)
+  })
+
+  const makeChallengeError = (): ChallengeError =>
+    new ChallengeError({
+      challengeId: 'solved',
+      challengeUri: 'https://challenge.example'
+    })
+
+  it.each([
+    ['dismissed', undefined],
+    ['wrongly answered', false]
+  ])('checks again, not going on, after a %s captcha', async (_how, result) => {
+    show.mockResolvedValueOnce(result)
+    await open('newAccountUsername')
+    context.usernameAvailable.mockRejectedValueOnce(makeChallengeError())
+    type('madeup')
+    await settle(500)
+    expect(show).toHaveBeenCalledTimes(1)
+    const { error, valid } = screen.UNSAFE_getByType(FilledTextInput).props
+    expect([error, valid]).toEqual([lstrings.failed_captcha_error, undefined])
+    expect(screen.UNSAFE_queryByType(ActivityIndicator)).toBeNull()
+    // Next runs the check again, for the same name:
+    expect(goesOn()).toBe(false)
+    await settle(0)
+    expect(context.usernameAvailable).toHaveBeenCalledTimes(2)
+    expect(context.usernameAvailable.mock.calls[1][0]).toBe('madeup')
+    expect(screen.UNSAFE_getByType(FilledTextInput).props.error).toBeUndefined()
+    expect(screen.UNSAFE_getByType(ActivityIndicator)).toBeTruthy()
+    // It waits for that answer:
+    expect(goesOn()).toBe(false)
+    await settle(0)
+    expect(context.usernameAvailable).toHaveBeenCalledTimes(2)
+    answer(true)
+    await settle(500)
+    expect(goesOn()).toBe(true)
+  })
+
+  it('checks once when Next is pressed twice before a render', async () => {
+    await open('newAccountUsername')
+    context.usernameAvailable.mockRejectedValueOnce(makeChallengeError())
+    type('madeup')
+    await settle(500)
+    const { onSubmitEditing } = input().props
+    act(() => {
+      onSubmitEditing()
+      onSubmitEditing()
+    })
+    await settle(0)
+    expect(context.usernameAvailable).toHaveBeenCalledTimes(2)
+  })
+
+  it('checks nothing for a text that a newer one replaced before a render', async () => {
+    await open('newAccountUsername')
+    enter('mad')
+    enter('', 2, 3)
+    expect(phone.text).toBe('ma')
+    deliver()
+    await settle(500)
+    expect(context.usernameAvailable).not.toHaveBeenCalled()
+    expect(screen.UNSAFE_queryByType(ActivityIndicator)).toBeNull()
+    expect(screen.getByText(lstrings.username_3_characters_error)).toBeTruthy()
+  })
+
+  it.each([
+    ['too short', 'ma', lstrings.username_3_characters_error],
+    ['empty', '', undefined],
+    ['longer', 'madeup2', undefined]
+  ])(
+    'drops the answer for a name that is now %s',
+    async (_what, text, message) => {
+      await open('newAccountUsername')
+      type('madeup')
+      await settle(500)
+      expect(screen.UNSAFE_getByType(ActivityIndicator)).toBeTruthy()
+      type(text)
+      answer(true)
+      await settle(100)
+      const { error, valid } = screen.UNSAFE_getByType(FilledTextInput).props
+      expect([error, valid]).toEqual([message, undefined])
+      expect(screen.UNSAFE_queryByType(ActivityIndicator)).toBeNull()
+      expect(goesOn()).toBe(false)
+    }
+  )
+
+  it('opens no captcha for a name that has changed', async () => {
+    await open('newAccountUsername')
+    type('madeup')
+    await settle(500)
+    type('madeup2')
+    refuse(makeChallengeError())
+    await settle(100)
+    expect(show).not.toHaveBeenCalled()
+    expect(context.usernameAvailable).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends no name that changed behind its captcha', async () => {
+    let solve: (result: boolean) => void = () => {}
+    show.mockImplementationOnce(
+      async () =>
+        await new Promise<any>(resolve => {
+          solve = resolve
+        })
+    )
+    await open('newAccountUsername')
+    context.usernameAvailable.mockRejectedValueOnce(makeChallengeError())
+    type('madeup')
+    await settle(500)
+    expect(show).toHaveBeenCalledTimes(1)
+    type('madeup2')
+    solve(true)
+    await settle(0)
+    await settle(500)
+    // The new name is checked with the challenge that was solved:
+    expect(context.usernameAvailable.mock.calls.map(([name]) => name)).toEqual([
+      'madeup',
+      'madeup2'
+    ])
+    expect(context.usernameAvailable.mock.calls[1][1]).toEqual({
+      challengeId: 'solved'
+    })
+  })
+
+  it('opens no captcha for a check once the user has left', async () => {
+    await open('newAccountUsername')
+    type('madeup')
+    await settle(500)
+    screen.unmount()
+    refuse(makeChallengeError())
+    await settle(0)
+    expect(show).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['opens the captcha it fetched in advance', false],
+    ['opens no captcha it fetched in advance once the user has left', true]
+  ])('%s', async (_what, hasLeft) => {
+    let arrive: (challenge: {
+      challengeId: string
+      challengeUri: string
+    }) => void = () => {}
+    context.fetchChallenge.mockImplementationOnce(
+      async () =>
+        await new Promise(resolve => {
+          arrive = resolve
+        })
+    )
+    await open('newAccountUsername')
+    if (hasLeft) screen.unmount()
+    await act(async () =>
+      arrive({
+        challengeId: 'made-up',
+        challengeUri: 'https://challenge.example'
+      })
+    )
+    expect(show).toHaveBeenCalledTimes(hasLeft ? 0 : 1)
+  })
+
+  it('stays when a last key and Return arrive together', async () => {
+    await open('newAccountUsername')
+    type('madeup')
+    await settle(500)
+    answer(true)
+    await settle(500)
+    const field = input()
+    act(() => {
+      handOver(field, { count: 100, cursor: 7, text: 'madeup2' })
+      field.props.onSubmitEditing()
+    })
+    await settle(0)
+    // Still on the scene, which checks the new name:
+    expect(shown()).toBe('madeup2')
+    await settle(500)
+    expect(context.usernameAvailable).toHaveBeenCalledTimes(2)
+    expect(context.usernameAvailable.mock.calls[1][0]).toBe('madeup2')
+    answer(true)
+    await settle(500)
+    act(() => input().props.onSubmitEditing())
+    await settle(0)
+    expect(screen.UNSAFE_queryByType(FilledTextInput)).toBeNull()
+  })
+
+  it('warns a developer that no challenge came in advance', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      context.fetchChallenge.mockRejectedValueOnce(new Error('made up'))
+      await open('newAccountUsername')
+      expect(warn.mock.calls).toEqual([
+        ['Could not fetch a challenge in advance:', 'Error: made up']
+      ])
+      expect(screen.queryByText(/made up/)).toBeNull()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('checks with a challenge that arrives while it waits to check', async () => {
+    let arrive: (challenge: { challengeId: string }) => void = () => {}
+    context.fetchChallenge.mockImplementationOnce(
+      async () =>
+        await new Promise(resolve => {
+          arrive = resolve
+        })
+    )
+    await open('newAccountUsername')
+    type('madeup')
+    await settle(200)
+    await act(async () => arrive({ challengeId: 'late' }))
+    await settle(300)
+    expect(context.usernameAvailable.mock.calls).toEqual([
+      ['madeup', { challengeId: 'late' }]
+    ])
   })
 })
 
