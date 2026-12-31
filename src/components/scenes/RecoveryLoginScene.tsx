@@ -11,6 +11,11 @@ import { useImports } from '../../hooks/useImports'
 import { useDispatch } from '../../types/ReduxTypes'
 import { SceneProps } from '../../types/routerTypes'
 import { attemptLogin, LoginAttempt } from '../../util/loginAttempt'
+import {
+  getQuestionMinLength,
+  getQuestionText,
+  isDateQuestion
+} from '../../util/recoveryAnswers'
 import { Tile } from '../common/Tile'
 import { WarningCard } from '../common/WarningCard'
 import { DateModal, toRecoveryDateString } from '../modals/DateModal'
@@ -36,7 +41,7 @@ export const RecoveryLoginScene = (props: SceneProps<'recoveryLogin'>) => {
 
   const answerPrompt = lstrings.your_answer_label
   const showCaseSensitivityWarning = questions.some(
-    q => q.startsWith('text:') || !q.includes(':')
+    question => !isDateQuestion(question)
   )
   const [answers, setAnswers] = useState<Array<string | null>>([])
 
@@ -59,11 +64,7 @@ export const RecoveryLoginScene = (props: SceneProps<'recoveryLogin'>) => {
   }
 
   const showTextInputModal = async (index: number) => {
-    let minLengthString = questions[index].split(':')[1]
-    if (minLengthString == null || minLengthString.trim() === '')
-      minLengthString = '0'
-
-    const minLength = parseInt(minLengthString)
+    const minLength = getQuestionMinLength(questions[index])
 
     const validateAnswer = async (answer: string) => {
       return answer.length >= minLength
@@ -90,12 +91,9 @@ export const RecoveryLoginScene = (props: SceneProps<'recoveryLogin'>) => {
   }
   const handleAnswer = (index: number) => async () => {
     if (questions[index] == null) return
-    if (questions[index].startsWith('date:')) {
+    if (isDateQuestion(questions[index])) {
       showDatePickerModal(index)
-    } else if (questions[index].startsWith('text:')) {
-      showTextInputModal(index)
     } else {
-      // Legacy Questions
       showTextInputModal(index)
     }
   }
@@ -131,14 +129,16 @@ export const RecoveryLoginScene = (props: SceneProps<'recoveryLogin'>) => {
     }
   }
   const renderQuestionAnswer = (index: number) => {
+    const question = questions[index]
     return (
       <View>
         <Tile
           type="static"
           title={sprintf(lstrings.recovery_question, index + 1)}
           body={
-            questions[index]?.split(':').slice(-1)[0] ??
-            sprintf(lstrings.recovery_question, index + 1)
+            question == null
+              ? sprintf(lstrings.recovery_question, index + 1)
+              : getQuestionText(question)
           }
         />
         <Tile

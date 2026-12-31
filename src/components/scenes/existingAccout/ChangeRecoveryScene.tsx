@@ -15,6 +15,12 @@ import { useImports } from '../../../hooks/useImports'
 import { useScrollToEnd } from '../../../hooks/useScrollToEnd'
 import { Branding } from '../../../types/Branding'
 import { SceneProps } from '../../../types/routerTypes'
+import {
+  getQuestionText,
+  getSetupMinLength,
+  isDateQuestion,
+  isSetupAnswerAllowed
+} from '../../../util/recoveryAnswers'
 import { validateEmail } from '../../../util/utils'
 import { EdgeTouchableOpacity } from '../../common/EdgeTouchableOpacity'
 import { Tile } from '../../common/Tile'
@@ -54,34 +60,37 @@ export const ChangeRecoveryScene = (props: Props) => {
 
   const [recoveryLocked, setRecoveryLocked] = useState(userQuestions.length > 0)
 
-  // userQuestions is an array of null's when no recovery exists
+  // This starts out empty when no recovery exists:
   const [questions, setQuestions] = useState<Array<string | null>>([
     ...userQuestions
   ])
   const [answers, setAnswers] = useState<Array<string | null>>([])
 
   const confirmButtonsEnabled =
-    !answers.some(a => a == null) &&
     questions.length === NUM_QUESTIONS &&
-    answers.length === questions.length
+    questions.every((question, index) => {
+      const answer = answers[index]
+      return (
+        question != null &&
+        answer != null &&
+        isSetupAnswerAllowed(question, answer)
+      )
+    })
 
   const scrollViewRef = useScrollToEnd(confirmButtonsEnabled)
 
   const showCaseSensitivityWarning = useMemo<boolean>(
-    () => questions.some(q => !q?.startsWith('date:')),
+    () => questions.some(q => q == null || !isDateQuestion(q)),
     [questions]
   )
 
-  const extractQuestion = (recoveryQuestion: string | null | undefined) => {
-    return recoveryQuestion?.split(':').slice(-1)[0]
-  }
   const stringPredicate = (s: string | undefined | null): s is string =>
     typeof s === 'string'
 
   const handleQuestion = (index: number) => async () => {
     const question = questions[index]
 
-    const items = questionsList.map(extractQuestion).filter(stringPredicate)
+    const items = questionsList.map(getQuestionText)
     const questionText = await Airship.show<string | undefined>(bridge => (
       <QuestionListModal
         bridge={bridge}
@@ -91,7 +100,7 @@ export const ChangeRecoveryScene = (props: Props) => {
             // Display the currently selected question and the unselected questions
             question?.endsWith(item) || !questions.some(q => q?.endsWith(item))
         )}
-        selected={extractQuestion(question)}
+        selected={question == null ? undefined : getQuestionText(question)}
       />
     ))
     if (questionText == null) return
@@ -109,12 +118,9 @@ export const ChangeRecoveryScene = (props: Props) => {
     const question = questions[index]
     if (question == null) return
 
-    if (question.startsWith('date:')) {
+    if (isDateQuestion(question)) {
       showDatePickerModal(index)
-    } else if (question.startsWith('text:')) {
-      showTextInputModal(index)
     } else {
-      // Legacy Questions
       showTextInputModal(index)
     }
   }
@@ -138,16 +144,10 @@ export const ChangeRecoveryScene = (props: Props) => {
     const question = questions[index]
     if (question == null) return
 
-    let minLengthString = question.split(':')[1]
-    if (minLengthString == null || minLengthString.trim() === '')
-      minLengthString = '0'
-
-    const minLength = parseInt(minLengthString)
-
     const validateAnswer = async (answer: string) => {
-      return answer.length >= minLength
+      return isSetupAnswerAllowed(question, answer)
         ? true
-        : sprintf(lstrings.min_length_error, minLength)
+        : sprintf(lstrings.min_length_error, getSetupMinLength(question))
     }
 
     await Airship.show<string | undefined>(bridge => (
@@ -297,25 +297,25 @@ export const ChangeRecoveryScene = (props: Props) => {
   }
 
   const renderQuestionAnswer = (index: number) => {
-    const question = extractQuestion(questions[index]) ?? questionPrompt
+    const question = questions[index]
     const answer = answers[index] ?? answerPrompt
     return (
       <View>
         <Tile
           type="touchable"
           title={sprintf(lstrings.recovery_question, index + 1)}
-          body={question ?? questionPrompt}
+          body={question == null ? questionPrompt : getQuestionText(question)}
           onPress={handleQuestion(index)}
           contentPadding={false}
           disabled={recoveryLocked}
         />
         <Tile
-          type={questions[index] == null ? 'static' : 'touchable'}
+          type={question == null ? 'static' : 'touchable'}
           title={sprintf(lstrings.recovery_answer, index + 1)}
           body={answer}
           onPress={handleAnswer(index)}
           contentPadding={false}
-          disabled={recoveryLocked || questions[index] == null}
+          disabled={recoveryLocked || question == null}
         />
       </View>
     )
