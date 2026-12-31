@@ -14,6 +14,11 @@ import { getAnimatedStyle } from 'react-native-reanimated'
 import { EdgeTouchableWithoutFeedback } from '../../components/common/EdgeTouchableWithoutFeedback'
 import { EdgeModal } from '../../components/modals/EdgeModal'
 
+// The system's Reduce Motion setting, which Reanimated reads once as it loads:
+const { ReducedMotionManager } = jest.requireActual<{
+  ReducedMotionManager: { setEnabled: (enabled: boolean) => void }
+}>('react-native-reanimated/lib/module/ReducedMotion')
+
 const NAVIGATION_BAR = 24
 const KEYBOARD = 300
 const mockInsets = { top: 40, right: 0, bottom: NAVIGATION_BAR, left: 0 }
@@ -52,6 +57,7 @@ describe('EdgeModal', () => {
 
   afterEach(() => {
     rendered.unmount()
+    ReducedMotionManager.setEnabled(false)
     Platform.OS = originalOs
     jest.restoreAllMocks()
   })
@@ -111,6 +117,21 @@ describe('EdgeModal', () => {
     expect(foot()).toBeLessThan(KEYBOARD)
     pass(140)
     expect(foot()).toBe(NAVIGATION_BAR)
+  })
+
+  it('eases both ways under Reduce Motion too', () => {
+    ReducedMotionManager.setEnabled(true)
+    open('android')
+    for (const [name, ms, end] of [
+      ['keyboardDidShow', 200, KEYBOARD],
+      ['keyboardDidHide', 100, NAVIGATION_BAR]
+    ] as const) {
+      send(name, ms)
+      expect(foot()).toBeGreaterThan(NAVIGATION_BAR)
+      expect(foot()).toBeLessThan(KEYBOARD)
+      pass(200)
+      expect(foot()).toBe(end)
+    }
   })
 
   it('always reaches past the bottom of the screen on Android', () => {

@@ -13,6 +13,7 @@ import {
 } from 'react-native-gesture-handler'
 import { cacheStyles } from 'react-native-patina'
 import Animated, {
+  ReduceMotion,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
@@ -154,7 +155,8 @@ export function EdgeModal<T>(props: EdgeModalProps<T>): React.ReactElement {
       event => {
         setIsKeyboardOpen(true)
         keyboardHeight.value = withTiming(event.endCoordinates.height, {
-          duration: DEFAULT_ANIMATION_DURATION_MS
+          duration: DEFAULT_ANIMATION_DURATION_MS,
+          reduceMotion: ReduceMotion.Never
         })
       }
     )
@@ -163,7 +165,8 @@ export function EdgeModal<T>(props: EdgeModalProps<T>): React.ReactElement {
       () => {
         setIsKeyboardOpen(false)
         keyboardHeight.value = withTiming(0, {
-          duration: EXIT_ANIMATION_DURATION_MS
+          duration: EXIT_ANIMATION_DURATION_MS,
+          reduceMotion: ReduceMotion.Never
         })
       }
     )
@@ -201,8 +204,8 @@ export function EdgeModal<T>(props: EdgeModalProps<T>): React.ReactElement {
   // duration, so its padding jumps. The sheet stands in a frame of its own
   // there, outside that padding, and always reaches the bottom of the screen.
   // Its own padding eases its content to the keyboard, on the UI thread, so
-  // the scene behind never shows between the two. An iPhone's layer animates
-  // by itself.
+  // the scene behind never shows between the two. The motion is small, so it
+  // plays under Reduce Motion too. An iPhone's layer animates by itself.
   const footPadding = scroll ? 0 : halfRem // Ignore padding on bottom for scrollable content so we don't have a cutoff gap when scrolling content
   const insetBottom = insets.bottom
   const androidFootStyle = useAnimatedStyle(
