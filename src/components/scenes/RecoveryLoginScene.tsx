@@ -14,7 +14,8 @@ import { attemptLogin, LoginAttempt } from '../../util/loginAttempt'
 import {
   getQuestionMinLength,
   getQuestionText,
-  isDateQuestion
+  isDateQuestion,
+  parseRecoveryDate
 } from '../../util/recoveryAnswers'
 import { Tile } from '../common/Tile'
 import { WarningCard } from '../common/WarningCard'
@@ -53,10 +54,11 @@ export const RecoveryLoginScene = (props: SceneProps<'recoveryLogin'>) => {
   }
 
   const showDatePickerModal = (index: number) => {
-    const now = new Date()
-    Airship.show<Date>(bridge => (
-      <DateModal bridge={bridge} initialValue={now} />
+    const initialValue = parseRecoveryDate(answers[index] ?? '') ?? new Date()
+    Airship.show<Date | undefined>(bridge => (
+      <DateModal bridge={bridge} initialValue={initialValue} />
     )).then(date => {
+      if (date == null) return
       const answer = toRecoveryDateString(date)
       answers[index] = answer
       setAnswers([...answers])

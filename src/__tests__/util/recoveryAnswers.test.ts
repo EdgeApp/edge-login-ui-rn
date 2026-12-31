@@ -1,11 +1,13 @@
 import { describe, expect, it } from '@jest/globals'
 
+import { toRecoveryDateString } from '../../components/modals/DateModal'
 import { questionsList } from '../../constants/recoveryQuestions'
 import {
   getQuestionMinLength,
   getQuestionText,
   getSetupMinLength,
-  isSetupAnswerAllowed
+  isSetupAnswerAllowed,
+  parseRecoveryDate
 } from '../../util/recoveryAnswers'
 
 describe('the words of a question', () => {
@@ -77,5 +79,30 @@ describe('an answer in setup', () => {
   it('may be any date', () => {
     expect(isSetupAnswerAllowed('date::Made up?', '1990-7-4')).toBe(true)
     expect(isSetupAnswerAllowed('date::Made up?', '')).toBe(false)
+  })
+})
+
+describe('a date answer', () => {
+  it.each(['1990-1-1', '1990-7-4', '1990-12-31', '2000-2-29', '99-1-1'])(
+    'gives the same text back: %s',
+    answer => {
+      const date = parseRecoveryDate(answer)
+      expect(date).toBeDefined()
+      expect(toRecoveryDateString(date as Date)).toBe(answer)
+      expect(date?.getHours()).toBe(12)
+    }
+  )
+
+  it.each([
+    '',
+    'July 4',
+    '1990-07-04',
+    '1990-7',
+    '1990-7-4 ',
+    '1990-0-1',
+    '1990-13-1',
+    '2001-2-29'
+  ])('is not "%s"', answer => {
+    expect(parseRecoveryDate(answer)).toBeUndefined()
   })
 })

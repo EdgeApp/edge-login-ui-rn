@@ -19,7 +19,8 @@ import {
   getQuestionText,
   getSetupMinLength,
   isDateQuestion,
-  isSetupAnswerAllowed
+  isSetupAnswerAllowed,
+  parseRecoveryDate
 } from '../../../util/recoveryAnswers'
 import { validateEmail } from '../../../util/utils'
 import { EdgeTouchableOpacity } from '../../common/EdgeTouchableOpacity'
@@ -126,11 +127,12 @@ export const ChangeRecoveryScene = (props: Props) => {
   }
 
   const showDatePickerModal = async (index: number) => {
-    const now = new Date()
-    await Airship.show<Date>(bridge => (
-      <DateModal bridge={bridge} initialValue={now} />
+    const initialValue = parseRecoveryDate(answers[index] ?? '') ?? new Date()
+    await Airship.show<Date | undefined>(bridge => (
+      <DateModal bridge={bridge} initialValue={initialValue} />
     ))
       .then(date => {
+        if (date == null) return
         const answer = toRecoveryDateString(date)
         answers[index] = answer
         setAnswers([...answers])

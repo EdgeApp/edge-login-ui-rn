@@ -36,6 +36,24 @@ export function getSetupMinLength(question: string): number {
 }
 
 /**
+ * The day that a date answer like `1990-7-4` names, or `undefined` for any
+ * other text. This is the inverse of `toRecoveryDateString`. The time is noon,
+ * which exists on every day, even where the clocks change at midnight.
+ */
+export function parseRecoveryDate(answer: string): Date | undefined {
+  const match = /^([1-9]\d*)-([1-9]\d?)-([1-9]\d?)$/.exec(answer)
+  if (match == null) return
+  const [year, month, day] = match.slice(1).map(Number)
+
+  // The constructor would take the years 0 to 99 for 1900 to 1999:
+  const date = new Date(2000, 0, 1, 12)
+  date.setFullYear(year, month - 1, day)
+  // Days that do not exist, like 2001-2-29, roll over into another month:
+  if (date.getMonth() !== month - 1 || date.getDate() !== day) return
+  return date
+}
+
+/**
  * Whether someone may set up recovery with an answer. This never changes the
  * answer, since a login has to give the very same text.
  */

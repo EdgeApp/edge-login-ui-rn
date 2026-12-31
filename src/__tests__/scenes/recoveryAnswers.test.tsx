@@ -6,6 +6,7 @@ import {
   it,
   jest
 } from '@jest/globals'
+import DateTimePicker from '@react-native-community/datetimepicker'
 import {
   act,
   fireEvent,
@@ -14,12 +15,13 @@ import {
   within
 } from '@testing-library/react-native'
 import * as React from 'react'
-import { TextInput } from 'react-native'
-import { AirshipBridge } from 'react-native-airship'
+import { Platform, TextInput } from 'react-native'
+import { AirshipBridge, AirshipModal } from 'react-native-airship'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { sprintf } from 'sprintf-js'
 
 import { lstrings } from '../../common/locales/strings'
+import { toRecoveryDateString } from '../../components/modals/DateModal'
 import { QuestionListModal } from '../../components/modals/QuestionListModal'
 import { TextInputModal } from '../../components/modals/TextInputModal'
 import {
@@ -35,6 +37,28 @@ import { getQuestionText } from '../../util/recoveryAnswers'
 import { makeFakeImports } from '../util/fakeImports'
 import { resetEventCount, typeText } from '../util/typeText'
 
+jest.mock('@react-native-community/datetimepicker', () => ({
+  __esModule: true,
+  default: 'DateTimePicker'
+}))
+// The scenes import the modal for the phone's system. This picks it as they
+// use it instead, so one run covers both:
+jest.mock('../../components/modals/DateModal', () => {
+  const modals = jest.requireActual<
+    typeof import('../../components/modals/DateModal')
+  >('../../components/modals/DateModal')
+  const { Platform } = jest.requireActual<typeof import('react-native')>(
+    'react-native'
+  )
+  return {
+    toRecoveryDateString: modals.toRecoveryDateString,
+    get DateModal() {
+      return Platform.OS === 'android'
+        ? modals.DateModalAndroid
+        : modals.DateModal
+    }
+  }
+})
 // The modals can be swiped away, which needs the phone's own gestures:
 jest.mock('react-native-gesture-handler', () => ({
   ...jest.requireActual<object>('react-native-gesture-handler'),
@@ -140,6 +164,40 @@ const chooseQuestion = async (
 }
 const hasCaseWarning = (): boolean =>
   screen.queryByText(lstrings.answer_case_sensitive) != null
+
+/** The day the open date dialog shows. */
+const shownDate = (): string =>
+  toRecoveryDateString(screen.UNSAFE_getByType(DateTimePicker).props.value)
+const isDialogOpen = (): boolean =>
+  screen.UNSAFE_queryByType(DateTimePicker) != null
+/** Sends what the picker does, and waits for a dialog to finish going. */
+const pick = async (type: string, date?: Date): Promise<void> => {
+  const picker = screen.UNSAFE_getByType(DateTimePicker)
+  await act(async () => {
+    // Android sends the date the picker opened with when it is dismissed:
+    picker.props.onChange({ type }, date ?? picker.props.value)
+    await jest.advanceTimersByTimeAsync(1000)
+  })
+}
+const cancelDate = async (): Promise<void> => {
+  if (Platform.OS === 'android') await pick('dismissed')
+  else {
+    await act(async () => {
+      screen.UNSAFE_getByType(AirshipModal).props.onCancel()
+      await jest.advanceTimersByTimeAsync(1000)
+    })
+  }
+  expect(isDialogOpen()).toBe(false)
+}
+/** Confirms the dialog, after moving the picker when there is a date. */
+const confirmDate = async (date?: Date): Promise<void> => {
+  if (Platform.OS === 'android') await pick('set', date)
+  else {
+    if (date != null) await pick('set', date)
+    await press(lstrings.done)
+  }
+  expect(isDialogOpen()).toBe(false)
+}
 
 const isBoxOpen = (): boolean =>
   screen.UNSAFE_queryByType(TextInputModal) != null
@@ -332,5 +390,96 @@ describe('recovery login', () => {
   ])('warns about case for a question %s: %s', (_what, question, warns) => {
     openLogin([question, DATE_QUESTION])
     expect(hasCaseWarning()).toBe(warns)
+  })
+})
+
+describe.each(['ios', 'android'] as const)('a date answer on %s', system => {
+  const { OS } = Platform
+  beforeEach(() => {
+    Platform.OS = system
+  })
+  afterEach(() => {
+    Platform.OS = OS
+  })
+
+  const cannotSubmit = async (): Promise<void> => {
+    await press(lstrings.submit)
+    expect(loginWithRecovery2).not.toHaveBeenCalled()
+  }
+  const submitLogin = async (): Promise<string[]> => {
+    await press(lstrings.submit)
+    return loginWithRecovery2.mock.calls[0][2]
+  }
+  const saveSetup = async (): Promise<string[]> => {
+    await save()
+    return changeRecovery.mock.calls[0][1]
+  }
+
+  describe.each([
+    ['in setup', openSetup, cannotSave, saveSetup],
+    ['at login', openLogin, cannotSubmit, submitLogin]
+  ])('%s', (_where, openScene, cannotSend, send) => {
+    beforeEach(async () => {
+      await openScene([DATE_QUESTION, SECOND_QUESTION])
+      await enterText(2, 'abcd')
+    })
+
+    it('stays empty when its dialog is closed', async () => {
+      await openAnswer(1)
+      expect(shownDate()).toBe(toRecoveryDateString(new Date()))
+      await cancelDate()
+      expect(screen.getByText(lstrings.your_answer_label)).toBeTruthy()
+      await cannotSend()
+    })
+
+    // Android's picker sends nothing until it closes:
+    if (system === 'ios') {
+      it('keeps the turned date after an event without one', async () => {
+        await openAnswer(1)
+        await pick('set', new Date(1990, 6, 4))
+        await act(async () => {
+          screen
+            .UNSAFE_getByType(DateTimePicker)
+            .props.onChange({ type: 'set' }, undefined)
+        })
+        await press(lstrings.done)
+        expect(await send()).toEqual(['1990-7-4', 'abcd'])
+      })
+
+      it('stays empty when its dialog is closed after a turn', async () => {
+        await openAnswer(1)
+        await pick('set', new Date(1990, 6, 4))
+        await cancelDate()
+        expect(screen.getByText(lstrings.your_answer_label)).toBeTruthy()
+        await cannotSend()
+      })
+    }
+
+    it('keeps its date when its dialog is closed, and opens at it', async () => {
+      await openAnswer(1)
+      await confirmDate(new Date(1990, 6, 4))
+      expect(screen.getByText('1990-7-4')).toBeTruthy()
+
+      await openAnswer(1)
+      expect(shownDate()).toBe('1990-7-4')
+      await cancelDate()
+      expect(screen.getByText('1990-7-4')).toBeTruthy()
+      expect(await send()).toEqual(['1990-7-4', 'abcd'])
+    })
+
+    it('keeps its date when the same one is confirmed', async () => {
+      await openAnswer(1)
+      await confirmDate(new Date(1990, 6, 4))
+      await openAnswer(1)
+      await confirmDate()
+      expect(await send()).toEqual(['1990-7-4', 'abcd'])
+    })
+
+    it('is today when that is confirmed', async () => {
+      const today = toRecoveryDateString(new Date())
+      await openAnswer(1)
+      await confirmDate()
+      expect(await send()).toEqual([today, 'abcd'])
+    })
   })
 })

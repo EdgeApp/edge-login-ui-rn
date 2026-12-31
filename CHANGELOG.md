@@ -4,6 +4,7 @@
 
 - changed: The icons, labels and messages of text fields move or fade when they change, where some of them jumped.
 - changed: Require react-native-reanimated v3.6.0 or later, and React Native v0.66.0 or later.
+- fixed: Closing the date dialog without choosing no longer changes a recovery answer, and the dialog opens at the date already entered
 - fixed: Letters lost while typing fast in text fields
 - fixed: Old recovery questions that contain a colon are shown in full
 - fixed: The recovery login scene also warns that answers are case sensitive when an old question contains a colon
