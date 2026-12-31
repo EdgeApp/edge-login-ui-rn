@@ -6,6 +6,7 @@
 - changed: Require react-native-reanimated v3.6.0 or later, and React Native v0.66.0 or later.
 - fixed: Dictation and suggestions offered on Android while a password is shown
 - fixed: Letters lost while typing fast in text fields
+- fixed: Modals jump on Android when the keyboard opens or closes
 - fixed: The new-account username scene no longer goes on with a name it could not check, after a dismissed captcha or a change during a check
 
 ## 4.2.1 (2026-12-26)
