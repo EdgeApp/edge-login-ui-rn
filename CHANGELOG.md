@@ -3,6 +3,7 @@
 ## Unreleased
 
 - changed: The icons, labels and messages of text fields move or fade when they change, where some of them jumped.
+- changed: Questions, answers, the warning and the buttons of the recovery scenes fade or move when they change, where they jumped
 - changed: Require react-native-reanimated v3.6.0 or later, and React Native v0.66.0 or later.
 - fixed: Closing the date dialog without choosing no longer changes a recovery answer, and the dialog opens at the date already entered
 - fixed: Letters lost while typing fast in text fields

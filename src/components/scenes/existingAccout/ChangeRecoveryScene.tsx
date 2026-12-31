@@ -1,8 +1,9 @@
 import { EdgeAccount } from 'edge-core-js'
 import * as React from 'react'
 import { useMemo, useState } from 'react'
-import { Keyboard, ScrollView, View } from 'react-native'
+import { Keyboard, View } from 'react-native'
 import { cacheStyles } from 'react-native-patina'
+import Animated, { LayoutAnimationConfig } from 'react-native-reanimated'
 import { sprintf } from 'sprintf-js'
 
 import {
@@ -12,7 +13,6 @@ import {
 import { lstrings } from '../../../common/locales/strings'
 import { questionsList } from '../../../constants/recoveryQuestions'
 import { useImports } from '../../../hooks/useImports'
-import { useScrollToEnd } from '../../../hooks/useScrollToEnd'
 import { Branding } from '../../../types/Branding'
 import { SceneProps } from '../../../types/routerTypes'
 import {
@@ -23,7 +23,14 @@ import {
   parseRecoveryDate
 } from '../../../util/recoveryAnswers'
 import { validateEmail } from '../../../util/utils'
+import { EdgeAnim } from '../../common/EdgeAnim'
 import { EdgeTouchableOpacity } from '../../common/EdgeTouchableOpacity'
+import {
+  smallFadeIn,
+  smallFadeOut,
+  smallLayout
+} from '../../common/smallMotion'
+import { SmoothScrollView } from '../../common/SmoothScrollView'
 import { Tile } from '../../common/Tile'
 import { UnscaledText } from '../../common/UnscaledText'
 import { WarningCard } from '../../common/WarningCard'
@@ -77,8 +84,6 @@ export const ChangeRecoveryScene = (props: Props) => {
         isSetupAnswerAllowed(question, answer)
       )
     })
-
-  const scrollViewRef = useScrollToEnd(confirmButtonsEnabled)
 
   const showCaseSensitivityWarning = useMemo<boolean>(
     () => questions.some(q => q == null || !isDateQuestion(q)),
@@ -302,7 +307,7 @@ export const ChangeRecoveryScene = (props: Props) => {
     const question = questions[index]
     const answer = answers[index] ?? answerPrompt
     return (
-      <View>
+      <Animated.View layout={smallLayout}>
         <Tile
           type="touchable"
           title={sprintf(lstrings.recovery_question, index + 1)}
@@ -319,14 +324,34 @@ export const ChangeRecoveryScene = (props: Props) => {
           contentPadding={false}
           disabled={recoveryLocked || question == null}
         />
-      </View>
+      </Animated.View>
     )
   }
 
+  /**
+   * Something that comes and goes, and moves with what is around it. Put it
+   * straight into the scroll content. A view around it would change its size at
+   * once, and take along what is still fading out. Unlike login's Submit, it
+   * may move from the start, since the app has already padded for the insets.
+   */
+  const renderFading = (
+    key: string,
+    children: React.ReactNode
+  ): React.ReactElement => (
+    <Animated.View key={key} layout={smallLayout}>
+      <EdgeAnim enter={smallFadeIn} exit={smallFadeOut} noLayoutAnimation>
+        {children}
+      </EdgeAnim>
+    </Animated.View>
+  )
+
   const renderCaseSensitivityWarning = () => {
-    return showCaseSensitivityWarning && !recoveryLocked ? (
-      <WarningCard title={lstrings.answer_case_sensitive} marginRem={1} />
-    ) : null
+    return showCaseSensitivityWarning && !recoveryLocked
+      ? renderFading(
+          'warning',
+          <WarningCard title={lstrings.answer_case_sensitive} marginRem={1} />
+        )
+      : null
   }
 
   // TODO: Need to rework buttons for UI4
@@ -377,7 +402,9 @@ export const ChangeRecoveryScene = (props: Props) => {
   }
 
   const renderButtons = () => {
-    return recoveryLocked ? renderModifyButtons() : renderConfirmButtons()
+    return recoveryLocked
+      ? renderFading('modifyButtons', renderModifyButtons())
+      : renderFading('confirmButtons', renderConfirmButtons())
   }
   const renderQuestionAnswers = () => {
     return (
@@ -389,18 +416,22 @@ export const ChangeRecoveryScene = (props: Props) => {
   }
   return (
     <ThemedScene paddingRem={0}>
-      <ScrollView ref={scrollViewRef} contentContainerStyle={styles.content}>
-        {renderQuestionAnswers()}
-        {renderCaseSensitivityWarning()}
-        {renderButtons()}
-      </ScrollView>
+      <LayoutAnimationConfig skipEntering skipExiting>
+        <SmoothScrollView
+          contentStyle={styles.content}
+          scrollToEnd={confirmButtonsEnabled}
+        >
+          {renderQuestionAnswers()}
+          {renderCaseSensitivityWarning()}
+          {renderButtons()}
+        </SmoothScrollView>
+      </LayoutAnimationConfig>
     </ThemedScene>
   )
 }
 
 const getStyles = cacheStyles((theme: Theme) => ({
   content: {
-    flexGrow: 1,
     justifyContent: 'space-between'
   },
   buttonsContainer: {

@@ -1,8 +1,9 @@
 import { asMaybeOtpError, asMaybePasswordError, OtpError } from 'edge-core-js'
 import * as React from 'react'
 import { useState } from 'react'
-import { ScrollView, View } from 'react-native'
+import { View } from 'react-native'
 import { cacheStyles } from 'react-native-patina'
+import Animated, { LayoutAnimationConfig } from 'react-native-reanimated'
 import { sprintf } from 'sprintf-js'
 
 import { completeLogin } from '../../actions/LoginCompleteActions'
@@ -17,6 +18,8 @@ import {
   isDateQuestion,
   parseRecoveryDate
 } from '../../util/recoveryAnswers'
+import { smallLayout } from '../common/smallMotion'
+import { SmoothScrollView } from '../common/SmoothScrollView'
 import { Tile } from '../common/Tile'
 import { WarningCard } from '../common/WarningCard'
 import { DateModal, toRecoveryDateString } from '../modals/DateModal'
@@ -45,6 +48,7 @@ export const RecoveryLoginScene = (props: SceneProps<'recoveryLogin'>) => {
     question => !isDateQuestion(question)
   )
   const [answers, setAnswers] = useState<Array<string | null>>([])
+  const [hasOpenedAnswer, setHasOpenedAnswer] = useState(false)
 
   const saveOtpError = (otpAttempt: LoginAttempt, otpError: OtpError) => {
     dispatch({
@@ -93,6 +97,7 @@ export const RecoveryLoginScene = (props: SceneProps<'recoveryLogin'>) => {
   }
   const handleAnswer = (index: number) => async () => {
     if (questions[index] == null) return
+    setHasOpenedAnswer(true)
     if (isDateQuestion(questions[index])) {
       showDatePickerModal(index)
     } else {
@@ -133,7 +138,7 @@ export const RecoveryLoginScene = (props: SceneProps<'recoveryLogin'>) => {
   const renderQuestionAnswer = (index: number) => {
     const question = questions[index]
     return (
-      <View>
+      <Animated.View layout={smallLayout}>
         <Tile
           type="static"
           title={sprintf(lstrings.recovery_question, index + 1)}
@@ -149,7 +154,7 @@ export const RecoveryLoginScene = (props: SceneProps<'recoveryLogin'>) => {
           body={answers[index] ?? answerPrompt}
           onPress={handleAnswer(index)}
         />
-      </View>
+      </Animated.View>
     )
   }
   const renderForm = () => {
@@ -163,13 +168,20 @@ export const RecoveryLoginScene = (props: SceneProps<'recoveryLogin'>) => {
   }
   const renderWarning = () => {
     return showCaseSensitivityWarning ? (
-      <WarningCard title={lstrings.answer_case_sensitive} marginRem={1} />
+      <Animated.View layout={smallLayout}>
+        <WarningCard title={lstrings.answer_case_sensitive} marginRem={1} />
+      </Animated.View>
     ) : null
   }
 
   const renderSubmitButton = () => {
     return (
-      <View style={styles.buttonsContainer}>
+      <Animated.View
+        // An iPhone's insets arrive just after the scene opens, and move this.
+        // That must not play, and only an answer can move it later:
+        layout={hasOpenedAnswer ? smallLayout : undefined}
+        style={styles.buttonsContainer}
+      >
         <MainButton
           label={lstrings.submit}
           marginRem={[1, 0.5]}
@@ -179,7 +191,7 @@ export const RecoveryLoginScene = (props: SceneProps<'recoveryLogin'>) => {
           }
           type="primary"
         />
-      </View>
+      </Animated.View>
     )
   }
 
@@ -193,19 +205,19 @@ export const RecoveryLoginScene = (props: SceneProps<'recoveryLogin'>) => {
         })
       }
     >
-      <ScrollView contentContainerStyle={styles.content}>
-        {renderForm()}
-        {renderSubmitButton()}
-      </ScrollView>
+      <LayoutAnimationConfig skipEntering skipExiting>
+        <SmoothScrollView contentStyle={styles.content}>
+          {renderForm()}
+          {renderSubmitButton()}
+        </SmoothScrollView>
+      </LayoutAnimationConfig>
     </ThemedScene>
   )
 }
 
 const getStyles = cacheStyles((theme: Theme) => ({
   content: {
-    flexGrow: 1,
     justifyContent: 'space-between',
-    // A margin here would be left out of what Android can scroll:
     paddingTop: theme.rem(1.5)
   },
   formContainer: {

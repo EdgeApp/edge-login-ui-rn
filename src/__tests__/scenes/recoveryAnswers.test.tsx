@@ -17,10 +17,15 @@ import {
 import * as React from 'react'
 import { Platform, ScrollView, StyleSheet, TextInput } from 'react-native'
 import { AirshipBridge, AirshipModal } from 'react-native-airship'
+import Animated, { LayoutAnimationConfig } from 'react-native-reanimated'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { sprintf } from 'sprintf-js'
 
 import { lstrings } from '../../common/locales/strings'
+import { EdgeTouchableWithoutFeedback } from '../../components/common/EdgeTouchableWithoutFeedback'
+import { FadeView } from '../../components/common/FadeView'
+import { smallLayout } from '../../components/common/smallMotion'
+import { SmoothScrollView } from '../../components/common/SmoothScrollView'
 import { toRecoveryDateString } from '../../components/modals/DateModal'
 import { QuestionListModal } from '../../components/modals/QuestionListModal'
 import { TextInputModal } from '../../components/modals/TextInputModal'
@@ -31,10 +36,12 @@ import {
 import { RecoveryLoginScene } from '../../components/scenes/RecoveryLoginScene'
 import { Airship } from '../../components/services/AirshipInstance'
 import { ReduxStore } from '../../components/services/ReduxStore'
+import { MainButton } from '../../components/themed/MainButton'
 import { questionsList } from '../../constants/recoveryQuestions'
 import { Action } from '../../types/ReduxTypes'
 import { getQuestionText } from '../../util/recoveryAnswers'
 import { makeFakeImports } from '../util/fakeImports'
+import { Instance } from '../util/readTree'
 import { resetEventCount, typeText } from '../util/typeText'
 
 jest.mock('@react-native-community/datetimepicker', () => ({
@@ -202,6 +209,9 @@ const confirmDate = async (date?: Date): Promise<void> => {
 const isBoxOpen = (): boolean =>
   screen.UNSAFE_queryByType(TextInputModal) != null
 
+const isSentToEnd = (): boolean | undefined =>
+  screen.UNSAFE_getByType(SmoothScrollView).props.scrollToEnd
+
 /** Neither save button may do anything yet. */
 const cannotSave = async (): Promise<void> => {
   const modals = bridges.length
@@ -271,7 +281,10 @@ describe('recovery setup', () => {
       await cannotSave()
       await enterText(1, answers[0])
       await cannotSave()
+      expect(isSentToEnd()).toBe(false)
       await enterText(2, answers[1])
+      // The save buttons may be out of sight:
+      expect(isSentToEnd()).toBe(true)
 
       await save()
       expect(changeRecovery.mock.calls).toEqual([
@@ -404,8 +417,133 @@ describe.each([
     // It fills the screen, and may outgrow it:
     expect(style.flexGrow).toBe(1)
     expect(style.flex).toBeUndefined()
-    // Android does not count a margin as something to scroll:
-    expect(style.marginTop).toBeUndefined()
+    // A margin would come on top of the height of the screen:
+    const { contentStyle } = screen.UNSAFE_getByType(SmoothScrollView).props
+    expect(StyleSheet.flatten(contentStyle).marginTop).toBeUndefined()
+  })
+})
+
+describe('the motion of the recovery scenes', () => {
+  /** The `layout` of the closest animated view around an element. */
+  const layoutAround = (instance: Instance): unknown => {
+    let node = instance.parent!
+    while (node.type !== Animated.View) node = node.parent!
+    return node.props.layout
+  }
+  // Reanimated plays no entering animation while this mounts, and no exiting
+  // one when it is removed. It has to hold everything that fades:
+  const configOfScene = (): typeof screen.root => {
+    let config = screen.UNSAFE_getByType(ScrollView).parent!
+    while (config.type !== LayoutAnimationConfig) {
+      // No view of its own may come between them:
+      expect(typeof config.type).not.toBe('string')
+      config = config.parent!
+    }
+    expect(config.props).toMatchObject({
+      skipEntering: true,
+      skipExiting: true
+    })
+    return config
+  }
+  const exits = (): number =>
+    screen
+      .UNSAFE_getAllByType(Animated.View)
+      .filter(view => view.props.exiting != null).length
+  /** The closest view around a text that fades in and out. */
+  const fadeAround = (text: string): Instance => {
+    let node = screen.getByText(text)
+    while (node.type !== Animated.View || node.props.exiting == null) {
+      node = node.parent!
+    }
+    return node
+  }
+  /** What React keeps for that view, for as long as it is the same one. */
+  const mountedFadeAround = (text: string): unknown => {
+    const [animated] = fadeAround(text).children
+    if (typeof animated === 'string') throw new Error('Expected a view')
+    expect(animated.instance).toBeInstanceOf(React.Component)
+    return animated.instance
+  }
+
+  it.each([
+    ['setup', openSetup],
+    ['login', openLogin]
+  ])('moves all that is below a tile in %s', async (_name, openScene) => {
+    await openScene(['Made up one?', SECOND_QUESTION])
+    // The part of a tile that is around the tile's own motion:
+    const tiles = screen.UNSAFE_getAllByType(EdgeTouchableWithoutFeedback)
+    expect(tiles).toHaveLength(4)
+    for (const tile of tiles) expect(layoutAround(tile)).toBe(smallLayout)
+  })
+
+  // An iPhone's insets arrive just after the scene opens, and move Submit:
+  it('moves the rest of login, but Submit only once it can', async () => {
+    openLogin(['Made up one?', SECOND_QUESTION])
+    const warning = screen.getByText(lstrings.answer_case_sensitive)
+    const submitLayout = (): unknown =>
+      layoutAround(screen.UNSAFE_getAllByType(MainButton)[0])
+    expect(layoutAround(warning)).toBe(smallLayout)
+    expect(submitLayout()).toBeUndefined()
+
+    // Before the first answer, which can already move it:
+    await openAnswer(1)
+    expect(isBoxOpen()).toBe(true)
+    expect(submitLayout()).toBe(smallLayout)
+    await submit('abcd')
+    expect(submitLayout()).toBe(smallLayout)
+  })
+
+  it.each([
+    ['setup', openLockedSetup],
+    ['login', openLogin]
+  ])('opens and leaves %s at once', (_name, openScene) => {
+    openScene(['Made up one?', SECOND_QUESTION])
+    const removed = jest.spyOn(
+      LayoutAnimationConfig.prototype,
+      'componentWillUnmount'
+    )
+    const config = configOfScene()
+    expect(
+      config
+        .findAllByType(Animated.View)
+        .filter(view => view.props.exiting != null)
+    ).toHaveLength(exits())
+    for (const fade of screen.UNSAFE_getAllByType(FadeView)) {
+      expect(fade.props.noFadeIn === true || fade.props.visible === false).toBe(
+        true
+      )
+    }
+
+    const { instance } = config
+    screen.unmount()
+    expect(removed.mock.contexts).toContain(instance)
+    removed.mockRestore()
+  })
+
+  it('fades the buttons and the warning once Change is confirmed', async () => {
+    openLockedSetup(['Made up one?', SECOND_QUESTION])
+    const { instance } = configOfScene()
+    expect(screen.queryByText(lstrings.answer_case_sensitive)).toBeNull()
+    const oldButtons = mountedFadeAround(lstrings.recovery_change_button)
+    await press(lstrings.recovery_change_button)
+    await press(lstrings.ok)
+
+    expect(screen.queryByText(lstrings.recovery_change_button)).toBeNull()
+    // One view for both would swap the buttons inside it at once:
+    const newButtons = mountedFadeAround(lstrings.confirm_share)
+    expect(newButtons === oldButtons).toBe(false)
+    for (const text of [
+      lstrings.confirm_share,
+      lstrings.answer_case_sensitive
+    ]) {
+      const node = fadeAround(text)
+      expect(node.props.entering).toBeDefined()
+      expect(node.props.layout).toBeUndefined()
+      // The view around it takes it to its new place:
+      expect(layoutAround(node)).toBe(smallLayout)
+    }
+    // The scene itself stayed, so what left could fade:
+    expect(configOfScene().instance).toBe(instance)
   })
 })
 
