@@ -21,6 +21,10 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { useHandler } from '../../hooks/useHandler'
+import {
+  DEFAULT_ANIMATION_DURATION_MS,
+  EXIT_ANIMATION_DURATION_MS
+} from '../common/EdgeAnim'
 import { EdgeTouchableOpacity } from '../common/EdgeTouchableOpacity'
 import { EdgeTouchableWithoutFeedback } from '../common/EdgeTouchableWithoutFeedback'
 import { CloseIcon } from '../icons/ThemedIcons'
@@ -61,7 +65,6 @@ export interface EdgeModalProps<T = unknown> {
 
 const safeAreaGap = 64 // Overkill to avoid bottom of screen
 const duration = 300
-const keyboardDuration = 200
 
 /**
  * A modal that slides a modal up from the bottom of the screen
@@ -151,7 +154,7 @@ export function EdgeModal<T>(props: EdgeModalProps<T>): React.ReactElement {
       event => {
         setIsKeyboardOpen(true)
         keyboardHeight.value = withTiming(event.endCoordinates.height, {
-          duration: keyboardDuration
+          duration: DEFAULT_ANIMATION_DURATION_MS
         })
       }
     )
@@ -159,7 +162,9 @@ export function EdgeModal<T>(props: EdgeModalProps<T>): React.ReactElement {
       isIos ? 'keyboardWillHide' : 'keyboardDidHide',
       () => {
         setIsKeyboardOpen(false)
-        keyboardHeight.value = withTiming(0, { duration: keyboardDuration })
+        keyboardHeight.value = withTiming(0, {
+          duration: EXIT_ANIMATION_DURATION_MS
+        })
       }
     )
     return () => {
@@ -192,13 +197,25 @@ export function EdgeModal<T>(props: EdgeModalProps<T>): React.ReactElement {
   // Dynamic styles
   //
 
-  // On Android, the Airship layer learns of the keyboard from an event that
-  // has no duration, so its padding jumps. The sheet stands in a frame of its
-  // own there, outside that padding, whose foot eases to the keyboard on the
-  // UI thread. An iPhone's layer animates by itself.
-  const frameStyle = useAnimatedStyle(() => ({
-    paddingBottom: keyboardHeight.value
-  }))
+  // On Android, the Airship layer learns of the keyboard from an event with no
+  // duration, so its padding jumps. The sheet stands in a frame of its own
+  // there, outside that padding, and always reaches the bottom of the screen.
+  // Its own padding eases its content to the keyboard, on the UI thread, so
+  // the scene behind never shows between the two. An iPhone's layer animates
+  // by itself.
+  const footPadding = scroll ? 0 : halfRem // Ignore padding on bottom for scrollable content so we don't have a cutoff gap when scrolling content
+  const insetBottom = insets.bottom
+  const androidFootStyle = useAnimatedStyle(
+    () => ({
+      marginBottom: -safeAreaGap - dragSlop,
+      paddingBottom:
+        safeAreaGap +
+        dragSlop +
+        Math.max(insetBottom, keyboardHeight.value) +
+        footPadding
+    }),
+    [dragSlop, footPadding, insetBottom]
+  )
 
   const underlayStyle = useAnimatedStyle(() => ({
     opacity: opacity.value
@@ -212,16 +229,6 @@ export function EdgeModal<T>(props: EdgeModalProps<T>): React.ReactElement {
   // rendered behind the keyboard, so drop it while the keyboard is open or
   // it pushes the modal's own content underneath:
   const bottomGap = (isKeyboardOpen ? 0 : safeAreaGap) + dragSlop
-  const footPadding = scroll ? 0 : halfRem // Ignore padding on bottom for scrollable content so we don't have a cutoff gap when scrolling content
-
-  // The same on Android, on the UI thread. The margin and the padding that
-  // makes up for it change in one style, so they always cancel out:
-  const insetBottom = insets.bottom
-  const androidFootStyle = useAnimatedStyle(() => {
-    const gap = (keyboardHeight.value === 0 ? safeAreaGap : 0) + dragSlop
-    const inset = Math.max(0, insetBottom - keyboardHeight.value)
-    return { marginBottom: -gap, paddingBottom: gap + inset + footPadding }
-  }, [dragSlop, footPadding, insetBottom])
 
   const isHeaderless = title == null && onCancel == null
   const isCustomTitle = title != null && typeof title !== 'string'
@@ -300,12 +307,9 @@ export function EdgeModal<T>(props: EdgeModalProps<T>): React.ReactElement {
         <Animated.View style={[styles.underlay, underlayStyle]} />
       </EdgeTouchableWithoutFeedback>
       {isAndroid ? (
-        <Animated.View
-          pointerEvents="box-none"
-          style={[styles.frame, frameStyle]}
-        >
+        <View pointerEvents="box-none" style={styles.frame}>
           {sheet}
-        </Animated.View>
+        </View>
       ) : (
         sheet
       )}
