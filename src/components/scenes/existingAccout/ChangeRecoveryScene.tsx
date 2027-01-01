@@ -400,9 +400,8 @@ export const ChangeRecoveryScene = (props: Props) => {
 
 const getStyles = cacheStyles((theme: Theme) => ({
   content: {
-    flex: 1,
-    justifyContent: 'space-between',
-    flexDirection: 'column'
+    flexGrow: 1,
+    justifyContent: 'space-between'
   },
   buttonsContainer: {
     marginHorizontal: theme.rem(1)

@@ -203,10 +203,10 @@ export const RecoveryLoginScene = (props: SceneProps<'recoveryLogin'>) => {
 
 const getStyles = cacheStyles((theme: Theme) => ({
   content: {
-    flex: 1,
-    flexDirection: 'column',
+    flexGrow: 1,
     justifyContent: 'space-between',
-    marginTop: theme.rem(1.5)
+    // A margin here would be left out of what Android can scroll:
+    paddingTop: theme.rem(1.5)
   },
   formContainer: {
     width: '100%',

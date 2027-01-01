@@ -15,7 +15,7 @@ import {
   within
 } from '@testing-library/react-native'
 import * as React from 'react'
-import { Platform, TextInput } from 'react-native'
+import { Platform, ScrollView, StyleSheet, TextInput } from 'react-native'
 import { AirshipBridge, AirshipModal } from 'react-native-airship'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { sprintf } from 'sprintf-js'
@@ -390,6 +390,22 @@ describe('recovery login', () => {
   ])('warns about case for a question %s: %s', (_what, question, warns) => {
     openLogin([question, DATE_QUESTION])
     expect(hasCaseWarning()).toBe(warns)
+  })
+})
+
+describe.each([
+  ['setup', openLockedSetup],
+  ['login', openLogin]
+])('tall content in %s', (_name, openScene) => {
+  it('can make it scroll', () => {
+    openScene(['Made up one?', SECOND_QUESTION])
+    const { contentContainerStyle } = screen.UNSAFE_getByType(ScrollView).props
+    const style = StyleSheet.flatten(contentContainerStyle)
+    // It fills the screen, and may outgrow it:
+    expect(style.flexGrow).toBe(1)
+    expect(style.flex).toBeUndefined()
+    // Android does not count a margin as something to scroll:
+    expect(style.marginTop).toBeUndefined()
   })
 })
 
