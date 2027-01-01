@@ -8,11 +8,20 @@ import {
 } from '@jest/globals'
 import { act, render, RenderResult } from '@testing-library/react-native'
 import * as React from 'react'
-import { Keyboard, Platform, StyleSheet, Text, View } from 'react-native'
+import {
+  Dimensions,
+  Keyboard,
+  Platform,
+  StyleSheet,
+  Text,
+  View
+} from 'react-native'
 import { getAnimatedStyle } from 'react-native-reanimated'
 
 import { EdgeTouchableWithoutFeedback } from '../../components/common/EdgeTouchableWithoutFeedback'
 import { EdgeModal } from '../../components/modals/EdgeModal'
+import { getTheme } from '../../components/services/ThemeContext'
+import { BlurBackground } from '../../components/ui4/BlurBackground'
 
 // The system's Reduce Motion setting, which Reanimated reads once as it loads:
 const { ReducedMotionManager } = jest.requireActual<{
@@ -20,11 +29,26 @@ const { ReducedMotionManager } = jest.requireActual<{
 }>('react-native-reanimated/lib/module/ReducedMotion')
 
 const NAVIGATION_BAR = 24
-const KEYBOARD = 300
+/** The keyboard's top edge, from the bottom of the screen. */
+const KEYBOARD = 324
+/** What React Native calls its height, which leaves out the bar. */
+const HEIGHT = KEYBOARD - NAVIGATION_BAR
 const mockInsets = { top: 40, right: 0, bottom: NAVIGATION_BAR, left: 0 }
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => mockInsets
 }))
+
+/** Counts the animations that start. */
+const mockTiming = jest.fn()
+jest.mock('react-native-reanimated', () => {
+  const actual = jest.requireActual<any>('react-native-reanimated')
+  return Object.defineProperty(Object.create(actual), 'withTiming', {
+    value: (...args: unknown[]) => {
+      mockTiming()
+      return actual.withTiming(...args)
+    }
+  })
+})
 
 // The real one looks for a native view:
 jest.mock('react-native-gesture-handler', () => ({
@@ -32,6 +56,7 @@ jest.mock('react-native-gesture-handler', () => ({
   GestureDetector: (props: { children: React.ReactNode }) => props.children
 }))
 
+const { rem } = getTheme()
 const originalOs = Platform.OS
 const bridge: any = {
   on: () => () => {},
@@ -44,6 +69,7 @@ const bridge: any = {
 describe('EdgeModal', () => {
   const listeners = new Map<string, (event: any) => void>()
   let rendered: RenderResult
+  let renders = 0
 
   beforeEach(() => {
     listeners.clear()
@@ -62,13 +88,39 @@ describe('EdgeModal', () => {
     jest.restoreAllMocks()
   })
 
-  const open = (os: typeof Platform.OS, onCancel?: () => void): void => {
+  interface OpenOptions {
+    children?: React.ReactNode
+    onCancel?: () => void
+    scroll?: boolean
+  }
+  const open = (os: typeof Platform.OS, opts: OpenOptions = {}): void => {
+    const { children = <Text>content</Text>, onCancel, scroll = true } = opts
     Platform.OS = os
     rendered = render(
-      <EdgeModal bridge={bridge} onCancel={onCancel} scroll>
-        <Text>content</Text>
-      </EdgeModal>
+      <React.Profiler id="modal" onRender={() => ++renders}>
+        <EdgeModal bridge={bridge} onCancel={onCancel} scroll={scroll}>
+          {children}
+        </EdgeModal>
+      </React.Profiler>
     )
+  }
+  /** Sets what React Native says of the keyboard when asked. */
+  const setKeyboard = (isOpen: boolean): void => {
+    jest.spyOn(Keyboard, 'isVisible').mockReturnValue(isOpen)
+    jest
+      .spyOn(Keyboard, 'metrics')
+      .mockReturnValue(
+        isOpen
+          ? { screenX: 0, screenY: 0, width: 0, height: HEIGHT }
+          : undefined
+      )
+  }
+  /** Moves the keyboard after the sheet renders, but before it listens. */
+  const MoveEarly = (props: { isOpen: boolean }): null => {
+    React.useLayoutEffect(() => {
+      setKeyboard(props.isOpen)
+    }, [props.isOpen])
+    return null
   }
   /** Lets time pass, a frame at a time. */
   const pass = (ms: number): void => {
@@ -78,9 +130,9 @@ describe('EdgeModal', () => {
       })
     }
   }
-  const send = (name: string, ms: number): void => {
+  const send = (name: string, ms: number, height = HEIGHT): void => {
     act(() => {
-      listeners.get(name)?.({ endCoordinates: { height: KEYBOARD } })
+      listeners.get(name)?.({ endCoordinates: { height } })
     })
     pass(ms)
   }
@@ -119,6 +171,12 @@ describe('EdgeModal', () => {
     expect(foot()).toBe(NAVIGATION_BAR)
   })
 
+  it('stays above the navigation bar over a floating keyboard, on Android', () => {
+    open('android')
+    send('keyboardDidShow', 400, -NAVIGATION_BAR)
+    expect(foot()).toBe(NAVIGATION_BAR)
+  })
+
   it('eases both ways under Reduce Motion too', () => {
     ReducedMotionManager.setEnabled(true)
     open('android')
@@ -145,20 +203,45 @@ describe('EdgeModal', () => {
   })
 
   it('starts at the height of a keyboard that is already open, on Android', () => {
-    jest.spyOn(Keyboard, 'isVisible').mockReturnValue(true)
-    jest.spyOn(Keyboard, 'metrics').mockReturnValue({
-      screenX: 0,
-      screenY: 0,
-      width: 0,
-      height: KEYBOARD
-    })
+    setKeyboard(true)
     open('android')
     expect(foot()).toBe(KEYBOARD)
   })
 
+  it('catches a keyboard that moves before the sheet listens', () => {
+    for (const isOpen of [true, false]) {
+      setKeyboard(!isOpen)
+      open('android', { children: <MoveEarly isOpen={isOpen} /> })
+      // At once, without an animation:
+      pass(16)
+      expect(foot()).toBe(isOpen ? KEYBOARD : NAVIGATION_BAR)
+      rendered.unmount()
+
+      setKeyboard(!isOpen)
+      open('ios', { children: <MoveEarly isOpen={isOpen} /> })
+      expect(sheet().marginBottom).toBe(isOpen ? -rem(1) : -64 - rem(1))
+      rendered.unmount()
+    }
+  })
+
+  it('moves on Android without a render', () => {
+    open('android')
+    renders = 0
+    send('keyboardDidShow', 400)
+    send('keyboardDidHide', 400)
+    expect(renders).toBe(0)
+  })
+
+  it('keeps its padding under content that does not scroll, on Android', () => {
+    open('android', { scroll: false })
+    expect(foot()).toBe(NAVIGATION_BAR + rem(0.5))
+    send('keyboardDidShow', 400)
+    expect(foot()).toBe(KEYBOARD + rem(0.5))
+  })
+
   it('stands in a frame like the layer it leaves, on Android', () => {
     const handleCancel = jest.fn()
-    open('android', handleCancel)
+    open('android', { onCancel: handleCancel })
     expect(frames()).toHaveLength(1)
     expect(StyleSheet.flatten(frames()[0].props.style)).toEqual({
       bottom: 0,
@@ -176,9 +259,20 @@ describe('EdgeModal', () => {
     expect(handleCancel).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps one size of blur while the sheet moves, on Android', () => {
+    open('android')
+    const blur = rendered.UNSAFE_getByType(BlurBackground)
+    const { height, top, bottom } = StyleSheet.flatten(blur.parent?.props.style)
+    expect(height).toBeGreaterThan(Dimensions.get('window').height)
+    expect([top, bottom]).toEqual([0, undefined])
+  })
+
   it('stops listening once it is gone', () => {
     open('android')
-    expect(listeners.size).toBe(2)
+    expect([...listeners.keys()]).toEqual([
+      'keyboardDidShow',
+      'keyboardDidHide'
+    ])
     rendered.unmount()
     expect(listeners.size).toBe(0)
   })
@@ -186,5 +280,35 @@ describe('EdgeModal', () => {
   it('has no frame on iPhone, where the layer moves the sheet', () => {
     open('ios')
     expect(frames()).toHaveLength(0)
+  })
+
+  it('only drops its gap for the keyboard on iPhone', () => {
+    for (const scroll of [true, false]) {
+      const padding = scroll ? 0 : rem(0.5)
+      const closed = {
+        marginTop: 0,
+        marginBottom: -64 - rem(1),
+        paddingBottom: 64 + rem(1) + padding
+      }
+      open('ios', { scroll })
+      expect([...listeners.keys()]).toEqual([
+        'keyboardWillShow',
+        'keyboardWillHide'
+      ])
+      expect(sheet()).toMatchObject(closed)
+
+      mockTiming.mockClear()
+      send('keyboardWillShow', 400)
+      expect(sheet()).toMatchObject({
+        marginTop: 0,
+        marginBottom: -rem(1),
+        paddingBottom: rem(1) + padding
+      })
+      send('keyboardWillHide', 400)
+      expect(sheet()).toMatchObject(closed)
+      // The layer moves the sheet, so nothing here animates:
+      expect(mockTiming).not.toHaveBeenCalled()
+      rendered.unmount()
+    }
   })
 })
