@@ -670,6 +670,33 @@ describe('FilledTextInput', () => {
       }
     })
 
+    it('waits two frames for the keyboard of a shown password, on Android', () => {
+      const AndroidField = loadAndroidField()
+      render(<AndroidField secureTextEntry testID="field" value="Letter 1" />)
+      // Jest's own frames all pass at once:
+      let waiting: Array<(time: number) => void> = []
+      const request = jest
+        .spyOn(global, 'requestAnimationFrame')
+        .mockImplementation(callback => waiting.push(callback))
+      const nextFrame = (): void => {
+        const due = waiting
+        waiting = []
+        act(() => {
+          for (const run of due) run(0)
+        })
+      }
+      try {
+        press('field.eyeIcon')
+        expect(input().props.keyboardType).toBeUndefined()
+        nextFrame()
+        expect(input().props.keyboardType).toBeUndefined()
+        nextFrame()
+        expect(input().props.keyboardType).toBe('visible-password')
+      } finally {
+        request.mockRestore()
+      }
+    })
+
     it('drops the wait when a password hides or leaves within it, on Android', () => {
       const AndroidField = loadAndroidField()
       render(<AndroidField secureTextEntry testID="field" value="Letter 1" />)

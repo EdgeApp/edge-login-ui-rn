@@ -398,8 +398,11 @@ export const FilledTextInput = React.forwardRef<
       : `${maxLength - textProps.defaultValue.length}`
 
   // Android keyboards offer dictation and suggestions in an ordinary text
-  // field, and learn from what is typed there. This keyboard does neither. A
-  // hidden password must not ask for it, since it can leave the password
+  // field, and learn from what is typed there. This type stops the suggestions,
+  // but the dictation only on some keyboards: Samsung's keeps its microphone.
+  // In edge-react-gui, the native field in `EdgeTextInputPackage.kt` asks those
+  // for no microphone. Another host app has to do that itself. A hidden
+  // password must not ask for this type, since it can leave the password
   // readable:
   const androidKeyboardType =
     isAndroid &&
@@ -481,6 +484,8 @@ export const FilledTextInput = React.forwardRef<
               autoCorrect={autoCorrect}
               blurOnSubmit={blurOnSubmit}
               inputAccessoryViewID={inputAccessoryViewID}
+              // Not `false` on a plain field, which can make Android drop the
+              // keyboard type as the field mounts:
               secureTextEntry={
                 secureTextEntry === true ? hidePassword : undefined
               }
