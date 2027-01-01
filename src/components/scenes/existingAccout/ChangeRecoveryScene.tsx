@@ -1,8 +1,9 @@
 import { EdgeAccount } from 'edge-core-js'
 import * as React from 'react'
 import { useMemo, useState } from 'react'
-import { Keyboard, ScrollView, View } from 'react-native'
+import { Keyboard, View } from 'react-native'
 import { cacheStyles } from 'react-native-patina'
+import Animated, { LayoutAnimationConfig } from 'react-native-reanimated'
 import { sprintf } from 'sprintf-js'
 
 import {
@@ -12,11 +13,24 @@ import {
 import { lstrings } from '../../../common/locales/strings'
 import { questionsList } from '../../../constants/recoveryQuestions'
 import { useImports } from '../../../hooks/useImports'
-import { useScrollToEnd } from '../../../hooks/useScrollToEnd'
 import { Branding } from '../../../types/Branding'
 import { SceneProps } from '../../../types/routerTypes'
+import {
+  getQuestionText,
+  getSetupMinLength,
+  isDateQuestion,
+  isSetupAnswerAllowed,
+  parseRecoveryDate
+} from '../../../util/recoveryAnswers'
 import { validateEmail } from '../../../util/utils'
+import { EdgeAnim } from '../../common/EdgeAnim'
 import { EdgeTouchableOpacity } from '../../common/EdgeTouchableOpacity'
+import {
+  smallFadeIn,
+  smallFadeOut,
+  smallLayout
+} from '../../common/smallMotion'
+import { SmoothScrollView } from '../../common/SmoothScrollView'
 import { Tile } from '../../common/Tile'
 import { UnscaledText } from '../../common/UnscaledText'
 import { WarningCard } from '../../common/WarningCard'
@@ -54,34 +68,35 @@ export const ChangeRecoveryScene = (props: Props) => {
 
   const [recoveryLocked, setRecoveryLocked] = useState(userQuestions.length > 0)
 
-  // userQuestions is an array of null's when no recovery exists
+  // This starts out empty when no recovery exists:
   const [questions, setQuestions] = useState<Array<string | null>>([
     ...userQuestions
   ])
   const [answers, setAnswers] = useState<Array<string | null>>([])
 
   const confirmButtonsEnabled =
-    !answers.some(a => a == null) &&
     questions.length === NUM_QUESTIONS &&
-    answers.length === questions.length
-
-  const scrollViewRef = useScrollToEnd(confirmButtonsEnabled)
+    questions.every((question, index) => {
+      const answer = answers[index]
+      return (
+        question != null &&
+        answer != null &&
+        isSetupAnswerAllowed(question, answer)
+      )
+    })
 
   const showCaseSensitivityWarning = useMemo<boolean>(
-    () => questions.some(q => !q?.startsWith('date:')),
+    () => questions.some(q => q == null || !isDateQuestion(q)),
     [questions]
   )
 
-  const extractQuestion = (recoveryQuestion: string | null | undefined) => {
-    return recoveryQuestion?.split(':').slice(-1)[0]
-  }
   const stringPredicate = (s: string | undefined | null): s is string =>
     typeof s === 'string'
 
   const handleQuestion = (index: number) => async () => {
     const question = questions[index]
 
-    const items = questionsList.map(extractQuestion).filter(stringPredicate)
+    const items = questionsList.map(getQuestionText)
     const questionText = await Airship.show<string | undefined>(bridge => (
       <QuestionListModal
         bridge={bridge}
@@ -91,7 +106,7 @@ export const ChangeRecoveryScene = (props: Props) => {
             // Display the currently selected question and the unselected questions
             question?.endsWith(item) || !questions.some(q => q?.endsWith(item))
         )}
-        selected={extractQuestion(question)}
+        selected={question == null ? undefined : getQuestionText(question)}
       />
     ))
     if (questionText == null) return
@@ -109,22 +124,20 @@ export const ChangeRecoveryScene = (props: Props) => {
     const question = questions[index]
     if (question == null) return
 
-    if (question.startsWith('date:')) {
+    if (isDateQuestion(question)) {
       showDatePickerModal(index)
-    } else if (question.startsWith('text:')) {
-      showTextInputModal(index)
     } else {
-      // Legacy Questions
       showTextInputModal(index)
     }
   }
 
   const showDatePickerModal = async (index: number) => {
-    const now = new Date()
-    await Airship.show<Date>(bridge => (
-      <DateModal bridge={bridge} initialValue={now} />
+    const initialValue = parseRecoveryDate(answers[index] ?? '') ?? new Date()
+    await Airship.show<Date | undefined>(bridge => (
+      <DateModal bridge={bridge} initialValue={initialValue} />
     ))
       .then(date => {
+        if (date == null) return
         const answer = toRecoveryDateString(date)
         answers[index] = answer
         setAnswers([...answers])
@@ -138,16 +151,10 @@ export const ChangeRecoveryScene = (props: Props) => {
     const question = questions[index]
     if (question == null) return
 
-    let minLengthString = question.split(':')[1]
-    if (minLengthString == null || minLengthString.trim() === '')
-      minLengthString = '0'
-
-    const minLength = parseInt(minLengthString)
-
     const validateAnswer = async (answer: string) => {
-      return answer.length >= minLength
+      return isSetupAnswerAllowed(question, answer)
         ? true
-        : sprintf(lstrings.min_length_error, minLength)
+        : sprintf(lstrings.min_length_error, getSetupMinLength(question))
     }
 
     await Airship.show<string | undefined>(bridge => (
@@ -297,34 +304,54 @@ export const ChangeRecoveryScene = (props: Props) => {
   }
 
   const renderQuestionAnswer = (index: number) => {
-    const question = extractQuestion(questions[index]) ?? questionPrompt
+    const question = questions[index]
     const answer = answers[index] ?? answerPrompt
     return (
-      <View>
+      <Animated.View layout={smallLayout}>
         <Tile
           type="touchable"
           title={sprintf(lstrings.recovery_question, index + 1)}
-          body={question ?? questionPrompt}
+          body={question == null ? questionPrompt : getQuestionText(question)}
           onPress={handleQuestion(index)}
           contentPadding={false}
           disabled={recoveryLocked}
         />
         <Tile
-          type={questions[index] == null ? 'static' : 'touchable'}
+          type={question == null ? 'static' : 'touchable'}
           title={sprintf(lstrings.recovery_answer, index + 1)}
           body={answer}
           onPress={handleAnswer(index)}
           contentPadding={false}
-          disabled={recoveryLocked || questions[index] == null}
+          disabled={recoveryLocked || question == null}
         />
-      </View>
+      </Animated.View>
     )
   }
 
+  /**
+   * Something that comes and goes, and moves with what is around it. Put it
+   * straight into the scroll content. A view around it would change its size at
+   * once, and take along what is still fading out. Unlike login's Submit, it
+   * may move from the start, since the app has already padded for the insets.
+   */
+  const renderFading = (
+    key: string,
+    children: React.ReactNode
+  ): React.ReactElement => (
+    <Animated.View key={key} layout={smallLayout}>
+      <EdgeAnim enter={smallFadeIn} exit={smallFadeOut} noLayoutAnimation>
+        {children}
+      </EdgeAnim>
+    </Animated.View>
+  )
+
   const renderCaseSensitivityWarning = () => {
-    return showCaseSensitivityWarning && !recoveryLocked ? (
-      <WarningCard title={lstrings.answer_case_sensitive} marginRem={1} />
-    ) : null
+    return showCaseSensitivityWarning && !recoveryLocked
+      ? renderFading(
+          'warning',
+          <WarningCard title={lstrings.answer_case_sensitive} marginRem={1} />
+        )
+      : null
   }
 
   // TODO: Need to rework buttons for UI4
@@ -375,7 +402,9 @@ export const ChangeRecoveryScene = (props: Props) => {
   }
 
   const renderButtons = () => {
-    return recoveryLocked ? renderModifyButtons() : renderConfirmButtons()
+    return recoveryLocked
+      ? renderFading('modifyButtons', renderModifyButtons())
+      : renderFading('confirmButtons', renderConfirmButtons())
   }
   const renderQuestionAnswers = () => {
     return (
@@ -387,20 +416,23 @@ export const ChangeRecoveryScene = (props: Props) => {
   }
   return (
     <ThemedScene paddingRem={0}>
-      <ScrollView ref={scrollViewRef} contentContainerStyle={styles.content}>
-        {renderQuestionAnswers()}
-        {renderCaseSensitivityWarning()}
-        {renderButtons()}
-      </ScrollView>
+      <LayoutAnimationConfig skipEntering skipExiting>
+        <SmoothScrollView
+          contentStyle={styles.content}
+          scrollToEnd={confirmButtonsEnabled}
+        >
+          {renderQuestionAnswers()}
+          {renderCaseSensitivityWarning()}
+          {renderButtons()}
+        </SmoothScrollView>
+      </LayoutAnimationConfig>
     </ThemedScene>
   )
 }
 
 const getStyles = cacheStyles((theme: Theme) => ({
   content: {
-    flex: 1,
-    justifyContent: 'space-between',
-    flexDirection: 'column'
+    justifyContent: 'space-between'
   },
   buttonsContainer: {
     marginHorizontal: theme.rem(1)

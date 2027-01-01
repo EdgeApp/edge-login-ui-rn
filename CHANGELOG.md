@@ -3,8 +3,14 @@
 ## Unreleased
 
 - changed: The icons, labels and messages of text fields move or fade when they change, where some of them jumped.
+- changed: Questions, answers, the warning and the buttons of the recovery scenes fade or move when they change, where they jumped
 - changed: Require react-native-reanimated v3.6.0 or later, and React Native v0.66.0 or later.
+- fixed: Closing the date dialog without choosing no longer changes a recovery answer, and the dialog opens at the date already entered
 - fixed: Letters lost while typing fast in text fields
+- fixed: Old recovery questions that contain a colon are shown in full
+- fixed: The recovery login scene also warns that answers are case sensitive when an old question contains a colon
+- fixed: Recovery setup asks for an answer of at least four characters to every question, including questions saved by older versions
+- fixed: The recovery scenes scroll when their content is taller than the screen
 - fixed: The new-account username scene no longer goes on with a name it could not check, after a dismissed captcha or a change during a check
 - fixed: The new-account username scene no longer opens a captcha for a name that has changed or after the user has left, and a wrong captcha answer shows a readable message
 

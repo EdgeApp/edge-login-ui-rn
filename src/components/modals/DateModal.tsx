@@ -3,7 +3,9 @@
  * edge-login-ui-rn!
  */
 
-import DateTimePicker from '@react-native-community/datetimepicker'
+import DateTimePicker, {
+  DateTimePickerEvent
+} from '@react-native-community/datetimepicker'
 import * as React from 'react'
 import { Appearance, Platform, TextStyle } from 'react-native'
 import { AirshipBridge, AirshipModal } from 'react-native-airship'
@@ -14,7 +16,8 @@ import { UnscaledText } from '../common/UnscaledText'
 import { ThemeProps, withTheme } from '../services/ThemeContext'
 
 export interface Props {
-  bridge: AirshipBridge<Date>
+  /** Resolves to `undefined` when the user closes the modal without choosing. */
+  bridge: AirshipBridge<Date | undefined>
   initialValue: Date
 }
 
@@ -67,7 +70,7 @@ export class DateModalIos extends React.Component<Props & ThemeProps, State> {
     return (
       <AirshipModal
         bridge={bridge}
-        onCancel={this.handleDone}
+        onCancel={this.handleCancel}
         borderRadius={0}
         backgroundColor={
           darkMode
@@ -86,6 +89,10 @@ export class DateModalIos extends React.Component<Props & ThemeProps, State> {
         />
       </AirshipModal>
     )
+  }
+
+  handleCancel = () => {
+    this.props.bridge.resolve(undefined)
   }
 
   handleChange = (_event: unknown, date?: Date) => {
@@ -108,8 +115,9 @@ export function DateModalAndroid(props: Props) {
   return (
     <DateTimePicker
       mode="date"
-      onChange={(_event, date?: Date) => {
-        bridge.resolve(date != null ? date : initialValue)
+      onChange={(event: DateTimePickerEvent, date?: Date) => {
+        // A dismissed picker still sends the date it opened with:
+        bridge.resolve(event.type === 'set' ? date : undefined)
         bridge.remove()
       }}
       value={initialValue}
@@ -121,14 +129,10 @@ export const DateModal =
   Platform.OS === 'android' ? DateModalAndroid : withTheme(DateModalIos)
 
 /**
- * Returns the date portion of a date object, formatted YYYY-MM-DD.
- * It makes sure to return the date local to the current timezone.
- *
- * It's only use-case is to convert a date object from the date picker modal
- * to a formatted string.
- *
- * @param date A JS Date Object
- * @returns the formatted date string (YYYY-MM-DD).
+ * Turns a date from the dialog into a recovery answer like `1990-7-4`, in the
+ * phone's own time zone. The month and day have no zeros in front. This form
+ * must not change, since a login has to give the text that setup saved.
+ * `parseRecoveryDate` is the inverse.
  */
 export function toRecoveryDateString(date: Date): string {
   return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`

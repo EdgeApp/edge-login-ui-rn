@@ -10,7 +10,8 @@ import { PasswordLoginScene } from '../../components/scenes/PasswordLoginScene'
 import { Airship } from '../../components/services/AirshipInstance'
 import { ReduxStore } from '../../components/services/ReduxStore'
 import { FilledTextInput } from '../../components/themed/FilledTextInput'
-import { Imports, useSelector } from '../../types/ReduxTypes'
+import { useSelector } from '../../types/ReduxTypes'
+import { makeFakeImports } from '../util/fakeImports'
 import { mockCommand } from '../util/fakeTextField'
 import { Instance } from '../util/readTree'
 import { handOver, resetEventCount, typeText } from '../util/typeText'
@@ -53,12 +54,7 @@ const context = {
   ),
   watch: () => () => {}
 }
-const imports: Imports = {
-  accountOptions: {},
-  context: (context as unknown) as Imports['context'],
-  experimentConfig: ({} as unknown) as Imports['experimentConfig'],
-  onPerfEvent: () => {}
-}
+const imports = makeFakeImports(context)
 
 /** The scene that the real store has the app on. */
 const CurrentScene: React.FC = () => {
