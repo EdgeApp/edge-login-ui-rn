@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 4.3.0 (2026-12-31)
+
 - changed: The icons, labels and messages of text fields move or fade when they change, where some of them jumped.
 - changed: Require react-native-reanimated v3.6.0 or later, and React Native v0.66.0 or later.
 - fixed: Letters lost while typing fast in text fields
