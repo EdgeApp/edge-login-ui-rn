@@ -22,11 +22,7 @@ import { EdgeTouchableWithoutFeedback } from '../../components/common/EdgeToucha
 import { EdgeModal } from '../../components/modals/EdgeModal'
 import { getTheme } from '../../components/services/ThemeContext'
 import { BlurBackground } from '../../components/ui4/BlurBackground'
-
-// The system's Reduce Motion setting, which Reanimated reads once as it loads:
-const { ReducedMotionManager } = jest.requireActual<{
-  ReducedMotionManager: { setEnabled: (enabled: boolean) => void }
-}>('react-native-reanimated/lib/module/ReducedMotion')
+import { setReducedMotion } from '../util/fakeTextField'
 
 const NAVIGATION_BAR = 24
 /** The keyboard's top edge, from the bottom of the screen. */
@@ -83,7 +79,7 @@ describe('EdgeModal', () => {
 
   afterEach(() => {
     rendered.unmount()
-    ReducedMotionManager.setEnabled(false)
+    setReducedMotion(false)
     Platform.OS = originalOs
     jest.restoreAllMocks()
   })
@@ -178,7 +174,7 @@ describe('EdgeModal', () => {
   })
 
   it('eases both ways under Reduce Motion too', () => {
-    ReducedMotionManager.setEnabled(true)
+    setReducedMotion(true)
     open('android')
     for (const [name, ms, end] of [
       ['keyboardDidShow', 200, KEYBOARD],
@@ -222,6 +218,16 @@ describe('EdgeModal', () => {
       expect(sheet().marginBottom).toBe(isOpen ? -rem(1) : -64 - rem(1))
       rendered.unmount()
     }
+  })
+
+  // `isVisible` changes only with the "did" events, so looking again does not
+  // help, and the sheet can miss the "will" event before it:
+  it('puts a missed start of the keyboard right, on iPhone', () => {
+    open('ios')
+    send('keyboardDidShow', 16)
+    expect(sheet().marginBottom).toBe(-rem(1))
+    send('keyboardDidHide', 16)
+    expect(sheet().marginBottom).toBe(-64 - rem(1))
   })
 
   it('moves on Android without a render', () => {
@@ -291,10 +297,6 @@ describe('EdgeModal', () => {
         paddingBottom: 64 + rem(1) + padding
       }
       open('ios', { scroll })
-      expect([...listeners.keys()]).toEqual([
-        'keyboardWillShow',
-        'keyboardWillHide'
-      ])
       expect(sheet()).toMatchObject(closed)
 
       mockTiming.mockClear()

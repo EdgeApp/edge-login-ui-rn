@@ -163,44 +163,50 @@ export function EdgeModal<T>(props: EdgeModalProps<T>): React.ReactElement {
   )
   const keyboardHeight = useSharedValue(Keyboard.metrics?.()?.height ?? 0)
   React.useEffect(() => {
-    const isIos = Platform.OS === 'ios'
-    const showListener = Keyboard.addListener(
-      isIos ? 'keyboardWillShow' : 'keyboardDidShow',
-      (event: KeyboardEvent) => {
-        if (isIos) {
-          setIsKeyboardOpen(true)
-        } else {
-          keyboardHeight.value = withTiming(event.endCoordinates.height, {
-            duration: DEFAULT_ANIMATION_DURATION_MS,
-            reduceMotion: ReduceMotion.Never
-          })
-        }
+    const handleShow = (event: KeyboardEvent): void => {
+      if (Platform.OS === 'ios') {
+        setIsKeyboardOpen(true)
+      } else {
+        keyboardHeight.value = withTiming(event.endCoordinates.height, {
+          duration: DEFAULT_ANIMATION_DURATION_MS,
+          reduceMotion: ReduceMotion.Never
+        })
       }
-    )
-    const hideListener = Keyboard.addListener(
-      isIos ? 'keyboardWillHide' : 'keyboardDidHide',
-      () => {
-        if (isIos) {
-          setIsKeyboardOpen(false)
-        } else {
-          keyboardHeight.value = withTiming(0, {
-            duration: EXIT_ANIMATION_DURATION_MS,
-            reduceMotion: ReduceMotion.Never
-          })
-        }
+    }
+    const handleHide = (): void => {
+      if (Platform.OS === 'ios') {
+        setIsKeyboardOpen(false)
+      } else {
+        keyboardHeight.value = withTiming(0, {
+          duration: EXIT_ANIMATION_DURATION_MS,
+          reduceMotion: ReduceMotion.Never
+        })
       }
-    )
+    }
+    const listeners = [
+      Keyboard.addListener('keyboardDidShow', handleShow),
+      Keyboard.addListener('keyboardDidHide', handleHide)
+    ]
+    // An iPhone tells of the keyboard as it starts to move, which Android does
+    // not. The "did" events above put a missed one right, since `isVisible`
+    // changes only with them. Mostly they just say the same again:
+    if (Platform.OS === 'ios') {
+      listeners.push(
+        Keyboard.addListener('keyboardWillShow', handleShow),
+        Keyboard.addListener('keyboardWillHide', handleHide)
+      )
+    }
+
     // The keyboard can come or go between the render and this effect, before
     // anything listens, so look again. The sheet is only just coming in, so
     // this needs no animation:
-    if (isIos) {
+    if (Platform.OS === 'ios') {
       setIsKeyboardOpen(Keyboard.isVisible?.() ?? false)
     } else {
       keyboardHeight.value = Keyboard.metrics?.()?.height ?? 0
     }
     return () => {
-      showListener.remove()
-      hideListener.remove()
+      for (const listener of listeners) listener.remove()
     }
   }, [keyboardHeight])
 
