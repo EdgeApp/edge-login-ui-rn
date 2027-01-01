@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- changed: The icons, labels and messages of text fields move or fade when they change, where some of them jumped.
+- changed: Require react-native-reanimated v3.6.0 or later, and React Native v0.66.0 or later.
+- fixed: Letters lost while typing fast in text fields
+- fixed: The new-account username scene no longer goes on with a name it could not check, after a dismissed captcha or a change during a check
+- fixed: The new-account username scene no longer opens a captcha for a name that has changed or after the user has left, and a wrong captcha answer shows a readable message
+
 ## 4.2.1 (2026-12-26)
 
 - added: Mason workflow that packs a commit of this package, so the app can be tested with it before a release. The published library behaves the same.

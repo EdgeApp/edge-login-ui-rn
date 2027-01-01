@@ -21,17 +21,22 @@ interface Props {
 /**
  * Retries a task if the first attempt throws a challenge error,
  * and the user successfully solves the challenge.
+ *
+ * Once `isWanted` returns false, no challenge opens and the task does not run
+ * again. The result is then the `cancelValue`.
  */
 export async function retryOnChallenge<T, C>(opts: {
   cancelValue: C
+  isWanted?: () => boolean
   saveChallenge?: (challengeId: string) => void
   task: (challengeId: string | undefined) => Promise<T>
 }): Promise<T | C> {
-  const { cancelValue, saveChallenge, task } = opts
+  const { cancelValue, isWanted = () => true, saveChallenge, task } = opts
 
   return await task(undefined).catch(async error => {
     const challengeError = asMaybeChallengeError?.(error)
     if (challengeError != null) {
+      if (!isWanted()) return cancelValue
       const result = await Airship.show<boolean | undefined>(bridge => (
         <ChallengeModal
           bridge={bridge}
@@ -41,6 +46,7 @@ export async function retryOnChallenge<T, C>(opts: {
       if (result == null) return cancelValue
       if (result) {
         saveChallenge?.(challengeError.challengeId)
+        if (!isWanted()) return cancelValue
         return await task(challengeError.challengeId)
       }
     }
