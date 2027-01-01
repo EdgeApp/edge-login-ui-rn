@@ -5,7 +5,7 @@
 - changed: The icons, labels and messages of text fields move or fade when they change, where some of them jumped.
 - changed: On Android, modals make room for the whole keyboard themselves, so the app's window must not resize for it. The `KeyboardProvider` of react-native-keyboard-controller prevents that.
 - changed: Require react-native-reanimated v3.6.0 or later, and React Native v0.66.0 or later.
-- fixed: Dictation and suggestions offered on Android while a password is shown
+- fixed: Dictation and suggestions offered on Android while a password is shown, except for Samsung Keyboard's microphone, which the app has to turn off
 - fixed: Letters lost while typing fast in text fields
 - fixed: Modal buttons partly behind the keyboard on Android
 - fixed: Modals keep a wrong gap at their foot on iPhone when they open while the keyboard moves
