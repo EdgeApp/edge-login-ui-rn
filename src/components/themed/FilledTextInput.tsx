@@ -226,6 +226,26 @@ export const FilledTextInput = React.forwardRef<
   )
   const handleHidePassword = () => setHidePassword(!hidePassword)
 
+  // A shown password must not get dictation or suggestions either. On Android,
+  // `secureTextEntry` turning off clears the keyboard type, so the protected
+  // keyboard has to follow in an update of its own:
+  const isPasswordShown = secureTextEntry === true && !hidePassword
+  const [protectShown, setProtectShown] = React.useState(false)
+  React.useEffect(() => {
+    if (!isAndroid || !isPasswordShown) return
+    // Updates made close together reach Android as one, in no sure order. Two
+    // frames on, the first has certainly arrived:
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        setProtectShown(true)
+      })
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      setProtectShown(false)
+    }
+  }, [isPasswordShown])
+
   // Imperative methods:
   const inputRef = useAnimatedRef<TextInput>()
   const { getText, reportText, textProgress, textProps } = useTextInputSync(
@@ -377,12 +397,16 @@ export const FilledTextInput = React.forwardRef<
       ? ''
       : `${maxLength - textProps.defaultValue.length}`
 
-  // HACK: Some Android devices/versions, mostly Samsung, have a bug where the
-  // text input always blurs immediately after focusing.
-  const hackKeyboardType =
+  // Android keyboards offer dictation and suggestions in an ordinary text
+  // field, and learn from what is typed there. This type stops the suggestions,
+  // but the dictation only on some keyboards: Samsung's keeps its microphone.
+  // In edge-react-gui, the native field in `EdgeTextInputPackage.kt` asks those
+  // for no microphone. Another host app has to do that itself. A hidden
+  // password must not ask for this type, since it can leave the password
+  // readable:
+  const androidKeyboardType =
     isAndroid &&
-    !secureTextEntry && // Don't apply this hack if we are intentionally doing a secure text entry
-    !hidePassword &&
+    (secureTextEntry !== true || (isPasswordShown && protectShown)) &&
     (keyboardType == null || keyboardType === 'default')
       ? 'visible-password'
       : keyboardType
@@ -435,7 +459,7 @@ export const FilledTextInput = React.forwardRef<
               accessible
               editable={!disabled}
               ref={inputRef}
-              keyboardType={hackKeyboardType}
+              keyboardType={androidKeyboardType}
               returnKeyType={returnKeyType}
               accessibilityState={{ disabled }}
               autoFocus={autoFocus}
@@ -460,7 +484,11 @@ export const FilledTextInput = React.forwardRef<
               autoCorrect={autoCorrect}
               blurOnSubmit={blurOnSubmit}
               inputAccessoryViewID={inputAccessoryViewID}
-              secureTextEntry={hidePassword}
+              // Not `false` on a plain field, which can make Android drop the
+              // keyboard type as the field mounts:
+              secureTextEntry={
+                secureTextEntry === true ? hidePassword : undefined
+              }
             />
             {suffix == null ? null : <SuffixText>{suffix}</SuffixText>}
           </InnerContainer>

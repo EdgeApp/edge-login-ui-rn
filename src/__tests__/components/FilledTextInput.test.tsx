@@ -563,7 +563,8 @@ describe('FilledTextInput', () => {
       expect(styleOf(iconRoom).width).toBe(0)
     })
 
-    it('gives a plain field the visible-password keyboard on Android', () => {
+    /** The field as it loads on Android, where it picks its own keyboard. */
+    const loadAndroidField = (): typeof FilledTextInput => {
       let AndroidField = FilledTextInput
       jest.isolateModules(() => {
         // The field needs the renderer's own React:
@@ -578,6 +579,11 @@ describe('FilledTextInput', () => {
         >('../../components/themed/FilledTextInput').FilledTextInput
       })
       jest.dontMock('react')
+      return AndroidField
+    }
+
+    it('gives a plain field the visible-password keyboard on Android', () => {
+      const AndroidField = loadAndroidField()
       const keyboard = (props: FieldProps): unknown => {
         render(<AndroidField {...props} testID="field" value="" />)
         const { keyboardType } = input().props
@@ -589,6 +595,139 @@ describe('FilledTextInput', () => {
       expect(keyboard({ secureTextEntry: true })).toBeUndefined()
       render(<Screen />)
       expect(input().props.keyboardType).toBeUndefined()
+    })
+
+    // Android drops the keyboard type when it gets `false` here:
+    it('leaves `secureTextEntry` unset on a plain field', () => {
+      render(<Screen />)
+      expect(input().props.secureTextEntry).toBeUndefined()
+      screen.unmount()
+      render(<Screen secureTextEntry={false} />)
+      expect(input().props.secureTextEntry).toBeUndefined()
+    })
+
+    /** Shows, hides and shows a password. Returns what each update asked for. */
+    const toggleEye = (
+      Field: typeof FilledTextInput,
+      props: FieldProps
+    ): FieldProps[][] => {
+      let updates: FieldProps[] | undefined
+      const record = (): void => {
+        const { keyboardType, secureTextEntry } = input().props
+        updates?.push({ keyboardType, secureTextEntry })
+      }
+      render(
+        <React.Profiler
+          id="field"
+          onRender={() => {
+            // There is no screen to read until the first render is done:
+            if (updates != null) record()
+          }}
+        >
+          <Field {...props} secureTextEntry testID="field" value="Letter 1" />
+        </React.Profiler>
+      )
+      updates = []
+      record()
+      const out = [updates]
+      for (let i = 0; i < 3; ++i) {
+        updates = []
+        out.push(updates)
+        press('field.eyeIcon')
+        expect(shown()).toBe('Letter 1')
+        // The keyboard waits for frames, not for the update alone:
+        for (const { keyboardType } of updates) {
+          expect(keyboardType).toBe(props.keyboardType)
+        }
+        advance(100)
+        expect(shown()).toBe('Letter 1')
+      }
+      screen.unmount()
+      return out
+    }
+
+    it('protects a password while it is shown, on Android', () => {
+      const [start, show, hide, showAgain] = toggleEye(loadAndroidField(), {})
+      for (const updates of [start, hide]) {
+        expect(updates.length).toBeGreaterThan(0)
+        for (const update of updates) {
+          expect(update).toEqual({
+            keyboardType: undefined,
+            secureTextEntry: true
+          })
+        }
+      }
+      // The text shows first, and the keyboard follows:
+      for (const updates of [show, showAgain]) {
+        expect(updates[0]).toEqual({
+          keyboardType: undefined,
+          secureTextEntry: false
+        })
+        expect(updates[updates.length - 1]).toEqual({
+          keyboardType: 'visible-password',
+          secureTextEntry: false
+        })
+      }
+    })
+
+    it('waits two frames for the keyboard of a shown password, on Android', () => {
+      const AndroidField = loadAndroidField()
+      render(<AndroidField secureTextEntry testID="field" value="Letter 1" />)
+      // Jest's own frames all pass at once:
+      let waiting: Array<(time: number) => void> = []
+      const request = jest
+        .spyOn(global, 'requestAnimationFrame')
+        .mockImplementation(callback => waiting.push(callback))
+      const nextFrame = (): void => {
+        const due = waiting
+        waiting = []
+        act(() => {
+          for (const run of due) run(0)
+        })
+      }
+      try {
+        press('field.eyeIcon')
+        expect(input().props.keyboardType).toBeUndefined()
+        nextFrame()
+        expect(input().props.keyboardType).toBeUndefined()
+        nextFrame()
+        expect(input().props.keyboardType).toBe('visible-password')
+      } finally {
+        request.mockRestore()
+      }
+    })
+
+    it('drops the wait when a password hides or leaves within it, on Android', () => {
+      const AndroidField = loadAndroidField()
+      render(<AndroidField secureTextEntry testID="field" value="Letter 1" />)
+      press('field.eyeIcon')
+      press('field.eyeIcon')
+      advance(100)
+      expect(input().props.keyboardType).toBeUndefined()
+      expect(input().props.secureTextEntry).toBe(true)
+
+      const cancel = jest.spyOn(global, 'cancelAnimationFrame')
+      press('field.eyeIcon')
+      cancel.mockClear()
+      screen.unmount()
+      expect(cancel).toHaveBeenCalled()
+      cancel.mockRestore()
+    })
+
+    it('keeps the number keyboard of a password, on Android', () => {
+      const props: FieldProps = { keyboardType: 'number-pad' }
+      for (const { keyboardType } of toggleEye(
+        loadAndroidField(),
+        props
+      ).flat()) {
+        expect(keyboardType).toBe('number-pad')
+      }
+    })
+
+    it('changes no keyboard for a password on an iPhone', () => {
+      for (const { keyboardType } of toggleEye(FilledTextInput, {}).flat()) {
+        expect(keyboardType).toBeUndefined()
+      }
     })
   })
 
