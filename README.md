@@ -21,7 +21,7 @@ The login UI depends on some extra external native libraries, which you will hav
 - react-native-email-link v1
 - react-native-gesture-handler v2
 - react-native-keyboard-controller v1.22
-  - Mount its `KeyboardProvider` above your app so the login scenes can scroll around the keyboard.
+  - Mount its `KeyboardProvider` above your app so the login scenes can scroll around the keyboard. The modals need it too: on Android they make room for the whole keyboard themselves, so the window must not also resize for it, which the provider prevents.
 - react-native-localize v2
 - react-native-permissions v3
   - Activate the [notification permission for iOS](https://www.npmjs.com/package/react-native-permissions#iOS).
