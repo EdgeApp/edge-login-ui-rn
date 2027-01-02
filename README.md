@@ -21,7 +21,7 @@ The login UI depends on some extra external native libraries, which you will hav
 - react-native-email-link v1
 - react-native-gesture-handler v2
 - react-native-keyboard-controller v1.22
-  - Mount its `KeyboardProvider` above your app so the login scenes can scroll around the keyboard.
+  - Mount its `KeyboardProvider` above your app so the login scenes can scroll around the keyboard. The modals need it too: on Android they make room for the whole keyboard themselves, so the window must not also resize for it, which the provider prevents.
 - react-native-localize v2
 - react-native-permissions v3
   - Activate the [notification permission for iOS](https://www.npmjs.com/package/react-native-permissions#iOS).
@@ -38,6 +38,8 @@ The login UI depends on some extra external native libraries, which you will hav
 - react-native-haptic-feedback v3 (optional)
 
 The text fields import `react-native/Libraries/Utilities/codegenNativeCommands`. React Native has shipped that file since v0.61.0, but has only exported the function from its index since v0.80. Your app needs no change for this.
+
+On Android, a shown password asks for the `visible-password` keyboard, which stops suggestions, and dictation on most keyboards. Samsung Keyboard leaves its microphone on for it. To remove that too, your app's native text field has to ask for no microphone with `privateImeOptions`, as `EdgeTextInputPackage.kt` in edge-react-gui does.
 
 On React Native's new architecture, also add `minimumFontSize: true` to the `validAttributes` of `textViewConfig` in `react-native/Libraries/Text/TextNativeComponent.js`, for example with patch-package, as edge-react-gui does. The login UI passes that prop as the floor for text that shrinks to fit, because the new architecture ignores `minimumFontScale`. Without the patch, that text can shrink to an illegible 4pt on iOS and 4dp on Android. React Native 0.89 fixes `minimumFontScale`, after which the patch isn't needed.
 
